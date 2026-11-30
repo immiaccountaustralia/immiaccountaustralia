@@ -1,0 +1,75 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { useParams } from "next/navigation";
+import { supabase } from "../../../lib/supabase";
+
+export default function DocViewerPage() {
+  const params = useParams<{ code: string }>();
+  const code = (params?.code || "").toUpperCase();
+
+  const [docRecord, setDocRecord] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+
+  useEffect(() => {
+    const fetchDoc = async () => {
+      if (!code) return;
+      setLoading(true);
+      const { data, error } = await supabase
+        .from("document_links")
+        .select("*")
+        .eq("doc_code", code)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .single();
+
+      if (error || !data) {
+        setNotFound(true);
+      } else {
+        setDocRecord(data);
+      }
+      setLoading(false);
+    };
+
+    fetchDoc();
+  }, [code]);
+
+  if (loading) {
+    return <div style={{ padding: "24px", fontFamily: "Arial, sans-serif" }}>Loading document...</div>;
+  }
+
+  if (notFound || !docRecord) {
+    return (
+      <div style={{ padding: "24px", fontFamily: "Arial, sans-serif" }}>
+        <h2>Document Not Found</h2>
+        <p>No document found for code: <strong>{code}</strong></p>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ minHeight: "100vh", backgroundColor: "#eef2f6", fontFamily: "Arial, sans-serif", padding: "20px" }}>
+      <div style={{ maxWidth: "1000px", margin: "0 auto", backgroundColor: "#fff", border: "1px solid #cbd5e1", padding: "16px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "14px" }}>
+          <div>
+            <strong>Code:</strong> {docRecord.doc_code} • <strong>Applicant:</strong> {docRecord.applicant_name}
+          </div>
+          <a
+            href={docRecord.file_url}
+            target="_blank"
+            rel="noreferrer"
+            style={{ backgroundColor: "#005ea5", color: "#fff", padding: "6px 12px", textDecoration: "none", fontWeight: "bold" }}
+          >
+            Open / Download PDF
+          </a>
+        </div>
+        <iframe
+          src={docRecord.file_url}
+          title={docRecord.file_name}
+          style={{ width: "100%", height: "75vh", border: "1px solid #ccc" }}
+        />
+      </div>
+    </div>
+  );
+}
