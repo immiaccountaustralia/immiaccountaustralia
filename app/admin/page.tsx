@@ -432,10 +432,14 @@ export default function AdminControlPanel() {
     setSavingSlotKey(slotKey);
     try {
       const ext = file.name.split(".").pop() || "jpg";
-      const filePath = `site_${slotKey}_${Date.now()}.${ext}`;
+      const filePath = `site_${slotKey}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext}`;
       const { error: uploadError } = await supabase.storage
         .from("documents")
-        .upload(filePath, file, { contentType: file.type });
+        .upload(filePath, file, {
+          contentType: file.type,
+          cacheControl: "0",
+          upsert: true,
+        });
 
       if (uploadError) throw uploadError;
 
@@ -458,7 +462,7 @@ export default function AdminControlPanel() {
       setSelectedSlotFiles((prev) => ({ ...prev, [slotKey]: null }));
       setSiteImages((prev) => ({ ...prev, [slotKey]: publicUrl }));
       await fetchSiteImages();
-      alert(lang === "en" ? "Image saved successfully!" : "ছবিটি সফলভাবে সেভ হয়েছে!");
+      alert(lang === "en" ? "Image saved successfully!" : "ছবিটি সফলভাবে সেভ ও আপডেট হয়েছে!");
     } catch (err: any) {
       alert(err.message || "Error saving image.");
     } finally {
@@ -479,16 +483,28 @@ export default function AdminControlPanel() {
 
     setDeletingSlotKey(slotKey);
     try {
+      const currentUrl = siteImages[slotKey];
+      if (currentUrl && currentUrl.includes("/documents/")) {
+        const extractedPath = currentUrl.split("/documents/")[1]?.split("?")[0];
+        if (extractedPath) {
+          await supabase.storage
+            .from("documents")
+            .remove([decodeURIComponent(extractedPath)])
+            .catch(() => null);
+        }
+      }
+
       const { error } = await supabase.from("site_images").delete().eq("slot_key", slotKey);
       if (error) throw error;
 
+      setSelectedSlotFiles((prev) => ({ ...prev, [slotKey]: null }));
       setSiteImages((prev) => {
         const next = { ...prev };
         delete next[slotKey];
         return next;
       });
       await fetchSiteImages();
-      alert(lang === "en" ? "Image removed!" : "ছবিটি মুছে ফেলা হয়েছে!");
+      alert(lang === "en" ? "Image removed!" : "ছবিটি মুছে ফেলা হয়েছে! এখন নতুন ছবি দিতে পারবেন।");
     } catch (err: any) {
       alert(err.message || "Error removing image.");
     } finally {
@@ -569,7 +585,7 @@ export default function AdminControlPanel() {
       const storagePath = `doc_${cleanCode}_${Date.now()}.pdf`;
       const { error: uploadError } = await supabase.storage
         .from("documents")
-        .upload(storagePath, uploadPdfFile, { contentType: "application/pdf" });
+        .upload(storagePath, uploadPdfFile, { contentType: "application/pdf", upsert: true });
 
       if (uploadError) throw uploadError;
 
@@ -620,7 +636,7 @@ export default function AdminControlPanel() {
         const storagePath = `doc_${cleanCode}_saved_${Date.now()}.pdf`;
         const { error: uploadError } = await supabase.storage
           .from("documents")
-          .upload(storagePath, currentRow.file, { contentType: "application/pdf" });
+          .upload(storagePath, currentRow.file, { contentType: "application/pdf", upsert: true });
 
         if (uploadError) throw uploadError;
 
@@ -679,7 +695,7 @@ export default function AdminControlPanel() {
         const storagePath = `member_pdf_${app.trn_number}_${Date.now()}.pdf`;
         const { error: upErr } = await supabase.storage
           .from("documents")
-          .upload(storagePath, chosenPdf, { contentType: "application/pdf" });
+          .upload(storagePath, chosenPdf, { contentType: "application/pdf", upsert: true });
 
         if (upErr) throw upErr;
 
@@ -777,6 +793,7 @@ export default function AdminControlPanel() {
     if (!obj || typeof obj !== "object") {
       return <div style={{ fontSize: "12px", color: "#64748b", marginTop: "6px" }}>No data available.</div>;
     }
+
     return (
       <div
         style={{
@@ -1059,12 +1076,13 @@ export default function AdminControlPanel() {
                           <input
                             type="file"
                             accept="application/pdf"
-                            onChange={(e) =>
+                            onChange={(e) => {
                               setAppPdfFiles({
                                 ...appPdfFiles,
                                 [selectedVfsApp.id]: e.target.files?.[0] || null,
-                              })
-                            }
+                              });
+                              e.target.value = "";
+                            }}
                             style={{ fontSize: "11px", width: "100%" }}
                           />
                           {vfsChosenPdf && (
@@ -1364,12 +1382,13 @@ export default function AdminControlPanel() {
                           <input
                             type="file"
                             accept="application/pdf"
-                            onChange={(e) =>
+                            onChange={(e) => {
                               setAppPdfFiles({
                                 ...appPdfFiles,
                                 [selectedVisaApp.id]: e.target.files?.[0] || null,
-                              })
-                            }
+                              });
+                              e.target.value = "";
+                            }}
                             style={{ fontSize: "11px", width: "100%" }}
                           />
                           {vChosenPdf && (
@@ -1418,8 +1437,8 @@ export default function AdminControlPanel() {
                               ? "Saving & Sending..."
                               : "সেভ ও সেন্ড হচ্ছে..."
                             : lang === "en"
-                            ? "Approve & Send PDF to Member"
-                            : "অ্যাপ্রুভ ও সদস্যের অ্যাকাউন্টে PDF পাঠান"}
+                            ? "Approve & Send PDF"
+                            : "অ্যাপ্রুভ ও PDF পাঠান"}
                         </button>
 
                         {selectedVisaApp.approved_pdf_url && (
@@ -1441,34 +1460,6 @@ export default function AdminControlPanel() {
                         )}
                       </div>
                     </div>
-
-                    {/* ফর্মের বাকি সব তথ্য (১–৬ সেকশন) */}
-                    <div style={{ display: "grid", gap: "8px" }}>
-                      <div style={{ border: "1px solid #e2e8f0", padding: "8px 10px" }}>
-                        <strong style={{ fontSize: "12px", color: "#0b2d52" }}>1. Personal Information</strong>
-                        {renderDataPairs(selectedVisaApp.form_data?.personal_info)}
-                      </div>
-                      <div style={{ border: "1px solid #e2e8f0", padding: "8px 10px" }}>
-                        <strong style={{ fontSize: "12px", color: "#0b2d52" }}>2. Passport Details</strong>
-                        {renderDataPairs(selectedVisaApp.form_data?.passport_details)}
-                      </div>
-                      <div style={{ border: "1px solid #e2e8f0", padding: "8px 10px" }}>
-                        <strong style={{ fontSize: "12px", color: "#0b2d52" }}>3. Travel &amp; Stay Details</strong>
-                        {renderDataPairs(selectedVisaApp.form_data?.travel_details)}
-                      </div>
-                      <div style={{ border: "1px solid #e2e8f0", padding: "8px 10px" }}>
-                        <strong style={{ fontSize: "12px", color: "#0b2d52" }}>4. Occupation &amp; Financial Information</strong>
-                        {renderDataPairs(selectedVisaApp.form_data?.occupation_education_financial)}
-                      </div>
-                      <div style={{ border: "1px solid #e2e8f0", padding: "8px 10px" }}>
-                        <strong style={{ fontSize: "12px", color: "#0b2d52" }}>5. Family Information</strong>
-                        {renderDataPairs(selectedVisaApp.form_data?.family_info)}
-                      </div>
-                      <div style={{ border: "1px solid #e2e8f0", padding: "8px 10px" }}>
-                        <strong style={{ fontSize: "12px", color: "#0b2d52" }}>6. Travel History &amp; Security Questions</strong>
-                        {renderDataPairs(selectedVisaApp.form_data?.travel_history_and_security)}
-                      </div>
-                    </div>
                   </div>
                 );
               })()}
@@ -1476,85 +1467,95 @@ export default function AdminControlPanel() {
           )}
         </div>
 
-        {/* সেকশন ১: ব্যবহারকারীর অ্যাকাউন্ট ও অ্যাপ্লিকেশন ম্যানেজমেন্ট */}
+        {/* সেকশন ১: সকল আবেদন ও সদস্য অ্যাকাউন্ট ম্যানেজমেন্ট */}
         <div style={{ backgroundColor: "#ffffff", border: "1px solid #b8c2cc", marginBottom: "18px" }}>
-          <div style={{ backgroundColor: "#1b365d", color: "#ffffff", padding: "9px 14px", fontWeight: "bold", fontSize: "13.5px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+          <div
+            style={{
+              backgroundColor: "#1b365d",
+              color: "#ffffff",
+              padding: "9px 14px",
+              fontWeight: "bold",
+              fontSize: "13.5px",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "8px",
+            }}
+          >
             <span>
               {lang === "en"
-                ? `Member Accounts & Applications (${filteredApplications.length})`
-                : `সদস্য অ্যাকাউন্ট ও অ্যাপ্লিকেশন (${filteredApplications.length})`}
+                ? `All Applications & Member Accounts (${filteredApplications.length})`
+                : `সকল আবেদন ও সদস্য অ্যাকাউন্ট (${filteredApplications.length})`}
             </span>
+
             <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-              <select
-                value={filterStatus}
-                onChange={(e) => setFilterStatus(e.target.value)}
-                style={{ height: "25px", padding: "2px 8px", color: "#111", fontWeight: "bold" }}
-              >
-                <option value="ALL">All Status</option>
-                <option value="PENDING">Pending / Submitted</option>
-                <option value="APPROVED">Approved / Granted</option>
-                <option value="REFUSED">Refused</option>
-              </select>
               <input
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder={lang === "en" ? "Search name, email, passport, ref..." : "নাম, ইমেইল, পাসপোর্ট বা রেফ খুঁজুন..."}
-                style={{ height: "25px", padding: "2px 8px", color: "#111", minWidth: "210px" }}
+                placeholder={lang === "en" ? "Search TRN, Name, Passport, Email..." : "TRN, নাম, পাসপোর্ট বা ইমেইল খুঁজুন..."}
+                style={{ height: "26px", padding: "2px 8px", fontSize: "12px", color: "#111", width: "220px" }}
               />
+              <select
+                value={filterStatus}
+                onChange={(e) => setFilterStatus(e.target.value)}
+                style={{ height: "26px", padding: "2px 8px", fontSize: "12px", color: "#111", fontWeight: "bold" }}
+              >
+                <option value="ALL">{lang === "en" ? "All Status" : "সব স্ট্যাটাস"}</option>
+                <option value="PENDING">{lang === "en" ? "Pending / Submitted" : "পেন্ডিং"}</option>
+                <option value="APPROVED">{lang === "en" ? "Approved / Granted" : "অ্যাপ্রুভড"}</option>
+                <option value="REFUSED">{lang === "en" ? "Refused" : "রিফিউজড"}</option>
+              </select>
             </div>
           </div>
 
           <div style={{ padding: "14px", overflowX: "auto" }}>
             {loading ? (
-              <p style={{ margin: 0 }}>Loading...</p>
+              <p style={{ margin: 0 }}>{lang === "en" ? "Loading applications..." : "লোড হচ্ছে..."}</p>
             ) : filteredApplications.length === 0 ? (
-              <p style={{ margin: 0 }}>No records found.</p>
+              <p style={{ margin: 0 }}>{lang === "en" ? "No applications found." : "কোনো আবেদন পাওয়া যায়নি।"}</p>
             ) : (
               <table style={{ width: "100%", borderCollapse: "collapse", border: "1px solid #ccc", fontSize: "12px" }}>
                 <thead>
                   <tr style={{ backgroundColor: "#e9eef4", textAlign: "left" }}>
-                    <th style={{ padding: "8px", border: "1px solid #ccc" }}>Ref / Member</th>
-                    <th style={{ padding: "8px", border: "1px solid #ccc" }}>Passport &amp; Category</th>
-                    <th style={{ padding: "8px", border: "1px solid #ccc" }}>Status &amp; Note</th>
-                    <th style={{ padding: "8px", border: "1px solid #ccc" }}>Send PDF to Member</th>
+                    <th style={{ padding: "8px", border: "1px solid #ccc" }}>TRN / Applicant</th>
+                    <th style={{ padding: "8px", border: "1px solid #ccc" }}>Category &amp; Passport</th>
+                    <th style={{ padding: "8px", border: "1px solid #ccc" }}>Approval &amp; Note</th>
+                    <th style={{ padding: "8px", border: "1px solid #ccc" }}>Send / Manage PDF</th>
                     <th style={{ padding: "8px", border: "1px solid #ccc" }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredApplications.map((app) => {
-                    const currentEdit = edits[app.id] || { status: app.status, admin_note: app.admin_note };
-                    const chosenPdf = appPdfFiles[app.id];
+                    const currentEdit = edits[app.id] || {
+                      status: app.status || "Submitted",
+                      admin_note: app.admin_note || "",
+                    };
+                    const chosenFile = appPdfFiles[app.id];
+
                     return (
                       <tr key={app.id}>
                         <td style={{ padding: "8px", border: "1px solid #ccc", verticalAlign: "top" }}>
-                          <strong>{app.trn_number}</strong>
-                          <br />
-                          <strong style={{ color: "#0b2d52" }}>{app.applicant_name}</strong>
-                          <br />
-                          <span style={{ color: "#475569" }}>{app.email}</span>
+                          <strong style={{ color: "#0b2d52" }}>{app.trn_number}</strong>
+                          <div>{app.applicant_name}</div>
+                          <div style={{ fontSize: "11px", color: "#555" }}>{app.email}</div>
                         </td>
                         <td style={{ padding: "8px", border: "1px solid #ccc", verticalAlign: "top" }}>
-                          <strong>PP:</strong> {app.passport_number}
-                          <br />
-                          <span>{app.visa_subclass}</span>
-                          {app.country && (
-                            <>
-                              <br />
-                              <span style={{ color: "#475569" }}>{app.country}</span>
-                            </>
-                          )}
+                          <div><strong>{app.visa_subclass}</strong></div>
+                          <div style={{ fontSize: "11px", color: "#555" }}>PP: {app.passport_number}</div>
+                          <div style={{ fontSize: "11px", color: "#555" }}>{app.country || "-"}</div>
                         </td>
                         <td style={{ padding: "8px", border: "1px solid #ccc", verticalAlign: "top" }}>
                           <select
                             value={currentEdit.status}
                             onChange={(e) =>
-                              setEdits({
-                                ...edits,
+                              setEdits((prev) => ({
+                                ...prev,
                                 [app.id]: { ...currentEdit, status: e.target.value },
-                              })
+                              }))
                             }
-                            style={{ width: "100%", height: "28px", padding: "2px 6px", fontWeight: "bold", marginBottom: "6px" }}
+                            style={{ width: "100%", height: "26px", marginBottom: "5px", fontWeight: "bold" }}
                           >
                             <option value="Submitted">Submitted</option>
                             <option value="Approved">Approved</option>
@@ -1565,12 +1566,12 @@ export default function AdminControlPanel() {
                             type="text"
                             value={currentEdit.admin_note}
                             onChange={(e) =>
-                              setEdits({
-                                ...edits,
+                              setEdits((prev) => ({
+                                ...prev,
                                 [app.id]: { ...currentEdit, admin_note: e.target.value },
-                              })
+                              }))
                             }
-                            placeholder="Admin note..."
+                            placeholder={lang === "en" ? "Admin note..." : "অ্যাডমিন নোট..."}
                             style={{ width: "100%", height: "26px", padding: "2px 6px" }}
                           />
                         </td>
@@ -1578,26 +1579,27 @@ export default function AdminControlPanel() {
                           <input
                             type="file"
                             accept="application/pdf"
-                            onChange={(e) =>
-                              setAppPdfFiles({
-                                ...appPdfFiles,
+                            onChange={(e) => {
+                              setAppPdfFiles((prev) => ({
+                                ...prev,
                                 [app.id]: e.target.files?.[0] || null,
-                              })
-                            }
-                            style={{ fontSize: "11px", width: "100%", marginBottom: "4px" }}
+                              }));
+                              e.target.value = "";
+                            }}
+                            style={{ fontSize: "11px", marginBottom: "4px", width: "190px" }}
                           />
-                          {chosenPdf && (
+                          {chosenFile && (
                             <div style={{ fontSize: "10.5px", color: "#005ea5", fontWeight: "bold", marginBottom: "4px" }}>
-                              {chosenPdf.name}
+                              Selected: {chosenFile.name}
                             </div>
                           )}
                           {app.approved_pdf_url && (
-                            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap", marginBottom: "4px" }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "5px", flexWrap: "wrap" }}>
                               <a
                                 href={app.approved_pdf_url}
                                 target="_blank"
                                 rel="noreferrer"
-                                style={{ fontSize: "11px", color: "#137333", fontWeight: "bold" }}
+                                style={{ fontSize: "11px", color: "#005ea5", fontWeight: "bold" }}
                               >
                                 {app.approved_pdf_name || "View Sent PDF"}
                               </a>
@@ -1872,7 +1874,10 @@ export default function AdminControlPanel() {
                 <input
                   type="file"
                   accept="application/pdf"
-                  onChange={(e) => setUploadPdfFile(e.target.files?.[0] || null)}
+                  onChange={(e) => {
+                    setUploadPdfFile(e.target.files?.[0] || null);
+                    e.target.value = "";
+                  }}
                   required
                   style={{ fontSize: "12px" }}
                 />
@@ -1958,12 +1963,13 @@ export default function AdminControlPanel() {
                           <input
                             type="file"
                             accept="application/pdf"
-                            onChange={(e) =>
+                            onChange={(e) => {
                               setDocRowEdits((prev) => ({
                                 ...prev,
                                 [item.id]: { ...rowEdit, file: e.target.files?.[0] || null },
-                              }))
-                            }
+                              }));
+                              e.target.value = "";
+                            }}
                             style={{ fontSize: "11px" }}
                           />
                         </td>
@@ -2129,10 +2135,12 @@ export default function AdminControlPanel() {
           </div>
         </div>
 
-        {/* সেকশন ৫: হোমপেজ, লগইন ও VFS Global ইমেজ স্লট ম্যানেজার */}
+        {/* সেকশন ৫: হোমপেজ, লগইন ও VFS Global ইমেজ স্লট ম্যানেজার (যতবার খুশি ছবি পরিবর্তন ও রিমুভ) */}
         <div style={{ backgroundColor: "#ffffff", border: "1px solid #b8c2cc", marginBottom: "18px" }}>
           <div style={{ backgroundColor: "#1b365d", color: "#ffffff", padding: "9px 14px", fontWeight: "bold", fontSize: "13.5px" }}>
-            {lang === "en" ? "Site, Homepage & VFS Global Image Slots" : "সাইট, হোমপেজ ও VFS Global ইমেজ স্লট"}
+            {lang === "en"
+              ? "Site, Homepage & VFS Global Image Slots (Unlimited Image Change)"
+              : "সাইট, হোমপেজ ও VFS Global ইমেজ স্লট (যতবার ইচ্ছা ছবি পরিবর্তন করুন)"}
           </div>
           <div style={{ padding: "14px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "12px" }}>
             {IMAGE_SLOTS.map((slot) => {
@@ -2172,26 +2180,33 @@ export default function AdminControlPanel() {
                   <input
                     type="file"
                     accept="image/*"
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const picked = e.target.files?.[0] || null;
                       setSelectedSlotFiles((prev) => ({
                         ...prev,
-                        [slot.key]: e.target.files?.[0] || null,
-                      }))
-                    }
+                        [slot.key]: picked,
+                      }));
+                      e.target.value = "";
+                    }}
                     style={{ fontSize: "11px", marginBottom: "6px", width: "100%" }}
                   />
+                  {chosen && (
+                    <div style={{ fontSize: "11px", color: "#005ea5", fontWeight: "bold", marginBottom: "6px" }}>
+                      {lang === "en" ? `Selected: ${chosen.name}` : `সিলেক্ট হয়েছে: ${chosen.name}`}
+                    </div>
+                  )}
                   <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
                     <button
                       type="button"
                       onClick={() => handleSaveHomepageImage(slot.key)}
                       disabled={savingSlotKey === slot.key || !chosen}
                       style={{
-                        backgroundColor: "#005ea5",
+                        backgroundColor: !chosen ? "#94a3b8" : "#005ea5",
                         color: "#fff",
                         border: "none",
                         padding: "4px 10px",
                         fontWeight: "bold",
-                        cursor: "pointer",
+                        cursor: !chosen ? "not-allowed" : "pointer",
                         fontSize: "11.5px",
                       }}
                     >
@@ -2199,6 +2214,10 @@ export default function AdminControlPanel() {
                         ? lang === "en"
                           ? "Uploading..."
                           : "আপলোড হচ্ছে..."
+                        : currentImg
+                        ? lang === "en"
+                          ? "Change Image"
+                          : "ছবি পরিবর্তন করুন"
                         : lang === "en"
                         ? "Save Image"
                         : "ছবি সেভ করুন"}
