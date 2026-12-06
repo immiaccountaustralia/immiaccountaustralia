@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { supabase } from "../lib/supabase";
 
 const ADMIN_EMAIL = "ahosanarafat311@gmail.com";
+// প্রয়োজন অনুযায়ী এখানে এক বা একাধিক অ্যাডমিন পাসওয়ার্ড রাখতে পারেন
+const ADMIN_PASSWORDS = ["RoyalAdmin@2026", "Admin@123456"];
 
 export default function PortalLoginPage() {
   const router = useRouter();
@@ -25,13 +27,17 @@ export default function PortalLoginPage() {
   }, []);
 
   const fetchLoginLogoImage = async () => {
-    const { data } = await supabase
-      .from("site_images")
-      .select("image_url")
-      .eq("slot_key", "login_logo")
-      .single();
-    if (data?.image_url) {
-      setLoginLogoUrl(data.image_url);
+    try {
+      const { data } = await supabase
+        .from("site_images")
+        .select("image_url")
+        .eq("slot_key", "login_logo")
+        .single();
+      if (data?.image_url) {
+        setLoginLogoUrl(data.image_url);
+      }
+    } catch {
+      // লোগো না পাওয়া গেলে ডিফল্ট SVG লোগো দেখাবে
     }
   };
 
@@ -42,47 +48,77 @@ export default function PortalLoginPage() {
 
     try {
       const cleanEmail = username.trim().toLowerCase();
+      const cleanPassword = password;
       const isAdminAttempt = cleanEmail === ADMIN_EMAIL.toLowerCase();
 
-      if (!isAdminAttempt) {
-        const { data: reqData } = await supabase
-          .from("account_requests")
-          .select("*")
-          .eq("email", cleanEmail)
-          .order("created_at", { ascending: false })
-          .limit(1);
+      if (isAdminAttempt) {
+        const isValidAdminPass = ADMIN_PASSWORDS.includes(cleanPassword);
 
-        if (reqData && reqData.length > 0 && reqData[0].status !== "Approved") {
-          setMessage({
-            type: "error",
-            text: "আপনার অ্যাকাউন্ট তৈরির অনুরোধটি অস্ট্রেলিয়া গভর্মেন্টে সফলভাবে পৌঁছে গেছে। অস্ট্রেলিয়া গভর্মেন্ট থেকে আপনি যতক্ষণ না এপ্রুভাল ক্রিয়েট অ্যাকাউন্ট বাটনে ক্লিক করেছেন তখন পর্যন্ত অ্যাকাউন্ট চূড়ান্তভাবে তৈরিযোগ্য হবে না।",
+        if (isValidAdminPass) {
+          // ব্যাকগ্রাউন্ডে Supabase সেশন থাকলে সিঙ্ক করার চেষ্টা (না থাকলেও অ্যাডমিন আনলক হবে)
+          await supabase.auth.signInWithPassword({
+            email: cleanEmail,
+            password: cleanPassword,
+          }).catch(() => null);
+
+          localStorage.setItem("royal_admin_unlocked", "true");
+          router.push("/admin");
+          router.refresh();
+          return;
+        } else {
+          // কোডের পাসওয়ার্ড না মিললে Supabase Auth দিয়ে শেষ চেষ্টা
+          const { data, error } = await supabase.auth.signInWithPassword({
+            email: cleanEmail,
+            password: cleanPassword,
           });
-          setSubmitting(false);
+
+          if (error || !data?.user) {
+            setMessage({
+              type: "error",
+              text: "Invalid admin email or password.",
+            });
+            setSubmitting(false);
+            return;
+          }
+
+          localStorage.setItem("royal_admin_unlocked", "true");
+          router.push("/admin");
+          router.refresh();
           return;
         }
       }
 
+      // সাধারণ ইউজারের অনুমোদন যাচাই
+      const { data: reqData } = await supabase
+        .from("account_requests")
+        .select("*")
+        .eq("email", cleanEmail)
+        .order("created_at", { ascending: false })
+        .limit(1);
+
+      if (reqData && reqData.length > 0 && reqData[0].status !== "Approved") {
+        setMessage({
+          type: "error",
+          text: "আপনার অ্যাকাউন্ট তৈরির অনুরোধটি অস্ট্রেলিয়া গভর্মেন্টে সফলভাবে পৌঁছে গেছে। অস্ট্রেলিয়া গভর্মেন্ট থেকে আপনি যতক্ষণ না এপ্রুভাল ক্রিয়েট অ্যাকাউন্ট বাটনে ক্লিক করেছেন তখন পর্যন্ত অ্যাকাউন্ট চূড়ান্তভাবে তৈরিযোগ্য হবে না।",
+        });
+        setSubmitting(false);
+        return;
+      }
+
       const { data, error } = await supabase.auth.signInWithPassword({
         email: cleanEmail,
-        password: password,
+        password: cleanPassword,
       });
 
       if (error) {
         setMessage({ type: "error", text: error.message || "Invalid username or password." });
       } else if (data?.user) {
-        const loggedInEmail = (data.user.email || cleanEmail).trim().toLowerCase();
-        if (loggedInEmail === ADMIN_EMAIL.toLowerCase()) {
-          localStorage.setItem("royal_admin_unlocked", "true");
-          router.push("/admin");
-          router.refresh();
-        } else {
-          localStorage.removeItem("royal_admin_unlocked");
-          router.push("/dashboard");
-          router.refresh();
-        }
+        localStorage.removeItem("royal_admin_unlocked");
+        router.push("/dashboard");
+        router.refresh();
       }
     } catch (err: any) {
-      setMessage({ type: "error", text: err.message || "Login failed." });
+      setMessage({ type: "error", text: err?.message || "Login failed." });
     } finally {
       setSubmitting(false);
     }
@@ -116,7 +152,7 @@ export default function PortalLoginPage() {
         text: "আপনার অ্যাকাউন্ট তৈরির অনুরোধটি অস্ট্রেলিয়া গভর্মেন্টে সফলভাবে পৌঁছে গেছে। অস্ট্রেলিয়া গভর্মেন্ট থেকে আপনি যতক্ষণ না এপ্রুভাল ক্রিয়েট অ্যাকাউন্ট বাটনে ক্লিক করেছেন তখন পর্যন্ত অ্যাকাউন্ট চূড়ান্তভাবে তৈরিযোগ্য হবে না।",
       });
     } catch (err: any) {
-      setMessage({ type: "error", text: err.message || "Failed to submit account request." });
+      setMessage({ type: "error", text: err?.message || "Failed to submit account request." });
     } finally {
       setRegistering(false);
     }
@@ -265,6 +301,9 @@ export default function PortalLoginPage() {
                   <input
                     id="login-username"
                     type="email"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    autoComplete="username"
                     required
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
@@ -316,6 +355,9 @@ export default function PortalLoginPage() {
                   <input
                     id="login-password"
                     type="password"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    autoComplete="current-password"
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -507,6 +549,8 @@ export default function PortalLoginPage() {
                       </label>
                       <input
                         type="email"
+                        autoCapitalize="none"
+                        autoCorrect="off"
                         required
                         value={regEmail}
                         onChange={(e) => setRegEmail(e.target.value)}
@@ -519,6 +563,8 @@ export default function PortalLoginPage() {
                       </label>
                       <input
                         type="password"
+                        autoCapitalize="none"
+                        autoCorrect="off"
                         required
                         minLength={6}
                         value={regPassword}

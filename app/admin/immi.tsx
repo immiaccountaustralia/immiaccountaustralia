@@ -51,6 +51,7 @@ const IMAGE_SLOTS = [
   { key: "vfs_logo", label: "VFS Global Logo Image (VFS Global / বিএসএফ গ্লোবাল লোগো)" },
   { key: "login_logo", label: "Login Page Logo Image (Separate Login Logo)" },
   { key: "site_logo", label: "0. Homepage Header Logo Image (Separate Home Logo)" },
+  { key: "sub_logo", label: "Below Logo Image (লোগোর নিচের ছবি / sub_logo)" },
   { key: "hero_banner", label: "1. Hero Search Background Banner" },
   { key: "card_1", label: "2. Portfolio Card 1 (Immigration & Citizenship)" },
   { key: "card_2", label: "3. Portfolio Card 2 (Travel & Border)" },
@@ -62,6 +63,8 @@ const IMAGE_SLOTS = [
 ];
 
 const HOMEPAGE_LINK_SLOTS = [
+  { key: "sub_logo_link", group: "Branding & Logo", label: "Below Logo Click Link (লোগোর নিচের ছবির লিংক)" },
+
   { key: "alert_regional_visa", group: "Alert Banner", label: "Regional Visa Information" },
   { key: "alert_skilled_migration", group: "Alert Banner", label: "Skilled Migration & Visa Support" },
 
@@ -149,6 +152,7 @@ export default function AdminControlPanel() {
 
   const [selectedSlotFiles, setSelectedSlotFiles] = useState<Record<string, File | null>>({});
   const [savingSlotKey, setSavingSlotKey] = useState<string | null>(null);
+  const [deletingSlotKey, setDeletingSlotKey] = useState<string | null>(null);
 
   const [reqStatusEdits, setReqStatusEdits] = useState<Record<string, string>>({});
   const [savingReqId, setSavingReqId] = useState<string | null>(null);
@@ -410,7 +414,9 @@ export default function AdminControlPanel() {
     if (!error && data) {
       const map: Record<string, string> = {};
       data.forEach((row: any) => {
-        map[row.slot_key] = row.image_url;
+        if (row.slot_key && row.image_url) {
+          map[row.slot_key] = row.image_url;
+        }
       });
       setSiteImages(map);
     }
@@ -436,23 +442,57 @@ export default function AdminControlPanel() {
       const { data: urlData } = supabase.storage.from("documents").getPublicUrl(filePath);
       const publicUrl = urlData.publicUrl;
 
-      const { error: dbError } = await supabase.from("site_images").upsert([
-        {
-          slot_key: slotKey,
-          image_url: publicUrl,
-          updated_at: new Date().toISOString(),
-        },
-      ]);
+      const { error: dbError } = await supabase.from("site_images").upsert(
+        [
+          {
+            slot_key: slotKey,
+            image_url: publicUrl,
+            updated_at: new Date().toISOString(),
+          },
+        ],
+        { onConflict: "slot_key" }
+      );
 
       if (dbError) throw dbError;
 
       setSelectedSlotFiles((prev) => ({ ...prev, [slotKey]: null }));
+      setSiteImages((prev) => ({ ...prev, [slotKey]: publicUrl }));
       await fetchSiteImages();
       alert(lang === "en" ? "Image saved successfully!" : "ছবিটি সফলভাবে সেভ হয়েছে!");
     } catch (err: any) {
       alert(err.message || "Error saving image.");
     } finally {
       setSavingSlotKey(null);
+    }
+  };
+
+  const handleDeleteHomepageImage = async (slotKey: string) => {
+    if (
+      !confirm(
+        lang === "en"
+          ? `Remove image for "${slotKey}"?`
+          : `"${slotKey}" স্লটের ছবিটি মুছে ফেলবেন?`
+      )
+    ) {
+      return;
+    }
+
+    setDeletingSlotKey(slotKey);
+    try {
+      const { error } = await supabase.from("site_images").delete().eq("slot_key", slotKey);
+      if (error) throw error;
+
+      setSiteImages((prev) => {
+        const next = { ...prev };
+        delete next[slotKey];
+        return next;
+      });
+      await fetchSiteImages();
+      alert(lang === "en" ? "Image removed!" : "ছবিটি মুছে ফেলা হয়েছে!");
+    } catch (err: any) {
+      alert(err.message || "Error removing image.");
+    } finally {
+      setDeletingSlotKey(null);
     }
   };
 
@@ -1413,11 +1453,11 @@ export default function AdminControlPanel() {
                         {renderDataPairs(selectedVisaApp.form_data?.passport_details)}
                       </div>
                       <div style={{ border: "1px solid #e2e8f0", padding: "8px 10px" }}>
-                        <strong style={{ fontSize: "12px", color: "#0b2d52" }}>3. Travel Details</strong>
+                        <strong style={{ fontSize: "12px", color: "#0b2d52" }}>3. Travel &amp; Stay Details</strong>
                         {renderDataPairs(selectedVisaApp.form_data?.travel_details)}
                       </div>
                       <div style={{ border: "1px solid #e2e8f0", padding: "8px 10px" }}>
-                        <strong style={{ fontSize: "12px", color: "#0b2d52" }}>4. Occupation, Education &amp; Financial Info</strong>
+                        <strong style={{ fontSize: "12px", color: "#0b2d52" }}>4. Occupation &amp; Financial Information</strong>
                         {renderDataPairs(selectedVisaApp.form_data?.occupation_education_financial)}
                       </div>
                       <div style={{ border: "1px solid #e2e8f0", padding: "8px 10px" }}>
@@ -1436,94 +1476,85 @@ export default function AdminControlPanel() {
           )}
         </div>
 
-        {/* সেকশন ১: সদস্যদের আবেদন ও অ্যাকাউন্ট — PDF সেন্ড/পরিবর্তন/ডিলিট এবং সদস্য অ্যাকাউন্ট ডিলিট */}
+        {/* সেকশন ১: ব্যবহারকারীর অ্যাকাউন্ট ও অ্যাপ্লিকেশন ম্যানেজমেন্ট */}
         <div style={{ backgroundColor: "#ffffff", border: "1px solid #b8c2cc", marginBottom: "18px" }}>
           <div style={{ backgroundColor: "#1b365d", color: "#ffffff", padding: "9px 14px", fontWeight: "bold", fontSize: "13.5px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
             <span>
               {lang === "en"
-                ? `Member Accounts & Applications — Approve, PDF & Delete (${filteredApplications.length})`
-                : `সদস্যদের অ্যাকাউন্ট ও আবেদন — অ্যাপ্রুভ, PDF সেন্ড ও অ্যাকাউন্ট ডিলিট (${filteredApplications.length})`}
+                ? `Member Accounts & Applications (${filteredApplications.length})`
+                : `সদস্য অ্যাকাউন্ট ও অ্যাপ্লিকেশন (${filteredApplications.length})`}
             </span>
-            <div style={{ display: "flex", gap: "6px" }}>
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+              <select
+                value={filterStatus}
+                onChange={(e) => setFilterStatus(e.target.value)}
+                style={{ height: "25px", padding: "2px 8px", color: "#111", fontWeight: "bold" }}
+              >
+                <option value="ALL">All Status</option>
+                <option value="PENDING">Pending / Submitted</option>
+                <option value="APPROVED">Approved / Granted</option>
+                <option value="REFUSED">Refused</option>
+              </select>
               <input
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search..."
-                style={{ height: "24px", padding: "2px 8px", color: "#111" }}
+                placeholder={lang === "en" ? "Search name, email, passport, ref..." : "নাম, ইমেইল, পাসপোর্ট বা রেফ খুঁজুন..."}
+                style={{ height: "25px", padding: "2px 8px", color: "#111", minWidth: "210px" }}
               />
-              <select
-                value={filterStatus}
-                onChange={(e) => setFilterStatus(e.target.value)}
-                style={{ height: "24px", color: "#111" }}
-              >
-                <option value="ALL">All</option>
-                <option value="PENDING">Pending</option>
-                <option value="APPROVED">Approved</option>
-                <option value="REFUSED">Refused</option>
-              </select>
             </div>
           </div>
 
           <div style={{ padding: "14px", overflowX: "auto" }}>
             {loading ? (
-              <p>Loading...</p>
+              <p style={{ margin: 0 }}>Loading...</p>
             ) : filteredApplications.length === 0 ? (
-              <p style={{ margin: 0 }}>No applications found.</p>
+              <p style={{ margin: 0 }}>No records found.</p>
             ) : (
               <table style={{ width: "100%", borderCollapse: "collapse", border: "1px solid #ccc", fontSize: "12px" }}>
                 <thead>
                   <tr style={{ backgroundColor: "#e9eef4", textAlign: "left" }}>
-                    <th style={{ padding: "8px", border: "1px solid #ccc" }}>Ref No.</th>
-                    <th style={{ padding: "8px", border: "1px solid #ccc" }}>Member &amp; Account</th>
-                    <th style={{ padding: "8px", border: "1px solid #ccc" }}>Category</th>
-                    <th style={{ padding: "8px", border: "1px solid #ccc" }}>Verify Docs</th>
-                    <th style={{ padding: "8px", border: "1px solid #ccc" }}>Approval Status</th>
-                    <th style={{ padding: "8px", border: "1px solid #ccc" }}>Upload / Replace PDF</th>
-                    <th style={{ padding: "8px", border: "1px solid #ccc" }}>Save &amp; Actions</th>
+                    <th style={{ padding: "8px", border: "1px solid #ccc" }}>Ref / Member</th>
+                    <th style={{ padding: "8px", border: "1px solid #ccc" }}>Passport &amp; Category</th>
+                    <th style={{ padding: "8px", border: "1px solid #ccc" }}>Status &amp; Note</th>
+                    <th style={{ padding: "8px", border: "1px solid #ccc" }}>Send PDF to Member</th>
+                    <th style={{ padding: "8px", border: "1px solid #ccc" }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredApplications.map((app) => {
-                    const rowEdit = edits[app.id] || { status: app.status, admin_note: app.admin_note };
-                    const chosenFile = appPdfFiles[app.id];
+                    const currentEdit = edits[app.id] || { status: app.status, admin_note: app.admin_note };
+                    const chosenPdf = appPdfFiles[app.id];
                     return (
                       <tr key={app.id}>
-                        <td style={{ padding: "8px", border: "1px solid #ccc", fontFamily: "monospace", fontWeight: "bold", color: "#005ea5" }}>
-                          {app.trn_number}
+                        <td style={{ padding: "8px", border: "1px solid #ccc", verticalAlign: "top" }}>
+                          <strong>{app.trn_number}</strong>
+                          <br />
+                          <strong style={{ color: "#0b2d52" }}>{app.applicant_name}</strong>
+                          <br />
+                          <span style={{ color: "#475569" }}>{app.email}</span>
                         </td>
-                        <td style={{ padding: "8px", border: "1px solid #ccc" }}>
-                          <strong>{app.applicant_name}</strong>
-                          <div style={{ fontSize: "11px", color: "#555" }}>
-                            {app.email} | PP: {app.passport_number}
-                          </div>
+                        <td style={{ padding: "8px", border: "1px solid #ccc", verticalAlign: "top" }}>
+                          <strong>PP:</strong> {app.passport_number}
+                          <br />
+                          <span>{app.visa_subclass}</span>
+                          {app.country && (
+                            <>
+                              <br />
+                              <span style={{ color: "#475569" }}>{app.country}</span>
+                            </>
+                          )}
                         </td>
-                        <td style={{ padding: "8px", border: "1px solid #ccc" }}>{app.visa_subclass}</td>
-                        <td style={{ padding: "8px", border: "1px solid #ccc" }}>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedDocApp(app)}
-                            style={{
-                              backgroundColor: "#005ea5",
-                              color: "#fff",
-                              border: "none",
-                              padding: "4px 8px",
-                              cursor: "pointer",
-                            }}
-                          >
-                            View Docs
-                          </button>
-                        </td>
-                        <td style={{ padding: "8px", border: "1px solid #ccc" }}>
+                        <td style={{ padding: "8px", border: "1px solid #ccc", verticalAlign: "top" }}>
                           <select
-                            value={rowEdit.status}
+                            value={currentEdit.status}
                             onChange={(e) =>
                               setEdits({
                                 ...edits,
-                                [app.id]: { ...rowEdit, status: e.target.value },
+                                [app.id]: { ...currentEdit, status: e.target.value },
                               })
                             }
-                            style={{ padding: "4px", fontWeight: "bold", marginBottom: "4px", display: "block" }}
+                            style={{ width: "100%", height: "28px", padding: "2px 6px", fontWeight: "bold", marginBottom: "6px" }}
                           >
                             <option value="Submitted">Submitted</option>
                             <option value="Approved">Approved</option>
@@ -1532,18 +1563,18 @@ export default function AdminControlPanel() {
                           </select>
                           <input
                             type="text"
-                            value={rowEdit.admin_note}
+                            value={currentEdit.admin_note}
                             onChange={(e) =>
                               setEdits({
                                 ...edits,
-                                [app.id]: { ...rowEdit, admin_note: e.target.value },
+                                [app.id]: { ...currentEdit, admin_note: e.target.value },
                               })
                             }
-                            placeholder={lang === "en" ? "Admin note..." : "অ্যাডমিন নোট..."}
-                            style={{ padding: "3px 6px", fontSize: "11px", width: "140px" }}
+                            placeholder="Admin note..."
+                            style={{ width: "100%", height: "26px", padding: "2px 6px" }}
                           />
                         </td>
-                        <td style={{ padding: "8px", border: "1px solid #ccc", backgroundColor: "#f8fafc" }}>
+                        <td style={{ padding: "8px", border: "1px solid #ccc", verticalAlign: "top" }}>
                           <input
                             type="file"
                             accept="application/pdf"
@@ -1553,71 +1584,75 @@ export default function AdminControlPanel() {
                                 [app.id]: e.target.files?.[0] || null,
                               })
                             }
-                            style={{ fontSize: "11.5px", width: "100%" }}
+                            style={{ fontSize: "11px", width: "100%", marginBottom: "4px" }}
                           />
-                          {chosenFile && (
-                            <div style={{ fontSize: "11px", color: "#005ea5", fontWeight: "bold", marginTop: "3px" }}>
-                              New File: {chosenFile.name}
+                          {chosenPdf && (
+                            <div style={{ fontSize: "10.5px", color: "#005ea5", fontWeight: "bold", marginBottom: "4px" }}>
+                              {chosenPdf.name}
                             </div>
                           )}
-                          {app.approved_pdf_name && (
-                            <div style={{ fontSize: "11px", color: "#137333", fontWeight: "bold", marginTop: "3px" }}>
-                              Current PDF:{" "}
-                              <a href={app.approved_pdf_url} target="_blank" rel="noreferrer">
-                                {app.approved_pdf_name}
+                          {app.approved_pdf_url && (
+                            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap", marginBottom: "4px" }}>
+                              <a
+                                href={app.approved_pdf_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                style={{ fontSize: "11px", color: "#137333", fontWeight: "bold" }}
+                              >
+                                {app.approved_pdf_name || "View Sent PDF"}
                               </a>
-                            </div>
-                          )}
-                        </td>
-                        <td style={{ padding: "8px", border: "1px solid #ccc" }}>
-                          <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
-                            <button
-                              type="button"
-                              onClick={() => handleApproveAndSendCustomPdf(app)}
-                              disabled={savingId === app.id}
-                              style={{
-                                backgroundColor: "#137333",
-                                color: "#fff",
-                                border: "none",
-                                padding: "5px 10px",
-                                fontWeight: "bold",
-                                cursor: "pointer",
-                              }}
-                            >
-                              {savingId === app.id
-                                ? lang === "en"
-                                  ? "Saving..."
-                                  : "সেভ হচ্ছে..."
-                                : lang === "en"
-                                ? "Save & Send PDF"
-                                : "সেভ ও PDF সেন্ড"}
-                            </button>
-
-                            {app.approved_pdf_url && (
                               <button
                                 type="button"
                                 onClick={() => handleDeleteMemberPdf(app)}
                                 disabled={deletingAppPdfId === app.id}
                                 style={{
-                                  backgroundColor: "#d97706",
+                                  backgroundColor: "#dc2626",
                                   color: "#fff",
                                   border: "none",
-                                  padding: "4px 10px",
+                                  padding: "2px 7px",
                                   fontWeight: "bold",
                                   cursor: "pointer",
-                                  fontSize: "11px",
+                                  fontSize: "10px",
                                 }}
                               >
-                                {deletingAppPdfId === app.id
-                                  ? lang === "en"
-                                    ? "Deleting PDF..."
-                                    : "PDF ডিলিট হচ্ছে..."
-                                  : lang === "en"
-                                  ? "Delete PDF"
-                                  : "PDF ডিলিট করুন"}
+                                {deletingAppPdfId === app.id ? "..." : "Delete PDF"}
                               </button>
-                            )}
-
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleApproveAndSendCustomPdf(app)}
+                            disabled={savingId === app.id}
+                            style={{
+                              backgroundColor: "#137333",
+                              color: "#fff",
+                              border: "none",
+                              padding: "4px 10px",
+                              fontWeight: "bold",
+                              cursor: "pointer",
+                              fontSize: "11px",
+                            }}
+                          >
+                            {savingId === app.id ? "Saving..." : "Save & Send"}
+                          </button>
+                        </td>
+                        <td style={{ padding: "8px", border: "1px solid #ccc", verticalAlign: "top" }}>
+                          <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedDocApp(app)}
+                              style={{
+                                backgroundColor: "#005ea5",
+                                color: "#fff",
+                                border: "none",
+                                padding: "4px 10px",
+                                fontWeight: "bold",
+                                cursor: "pointer",
+                                fontSize: "11px",
+                              }}
+                            >
+                              {lang === "en" ? "Preview Details" : "বিস্তারিত দেখুন"}
+                            </button>
                             <button
                               type="button"
                               onClick={() => handleDeleteMemberAccount(app)}
@@ -2103,16 +2138,35 @@ export default function AdminControlPanel() {
             {IMAGE_SLOTS.map((slot) => {
               const currentImg = siteImages[slot.key];
               const chosen = selectedSlotFiles[slot.key];
+              const isBelowLogoSlot = slot.key === "sub_logo";
               return (
-                <div key={slot.key} style={{ border: "1px solid #cbd5e1", padding: "10px", backgroundColor: "#f8fafc" }}>
-                  <div style={{ fontWeight: "bold", fontSize: "12px", marginBottom: "6px", color: "#0b2d52" }}>
+                <div
+                  key={slot.key}
+                  style={{
+                    border: isBelowLogoSlot ? "2px solid #005ea5" : "1px solid #cbd5e1",
+                    padding: "10px",
+                    backgroundColor: isBelowLogoSlot ? "#f0f9ff" : "#f8fafc",
+                  }}
+                >
+                  <div style={{ fontWeight: "bold", fontSize: "12px", marginBottom: "4px", color: "#0b2d52" }}>
                     {slot.label}
+                  </div>
+                  <div style={{ fontSize: "10.5px", color: "#475569", fontFamily: "monospace", marginBottom: "6px" }}>
+                    Slot Key: {slot.key}
                   </div>
                   {currentImg && (
                     <img
                       src={currentImg}
                       alt={slot.label}
-                      style={{ width: "100%", height: "110px", objectFit: "cover", border: "1px solid #94a3b8", marginBottom: "6px" }}
+                      style={{
+                        width: "100%",
+                        height: isBelowLogoSlot ? "84px" : "110px",
+                        objectFit: isBelowLogoSlot ? "contain" : "cover",
+                        backgroundColor: "#ffffff",
+                        border: "1px solid #94a3b8",
+                        marginBottom: "6px",
+                        padding: isBelowLogoSlot ? "4px" : "0",
+                      }}
                     />
                   )}
                   <input
@@ -2126,28 +2180,55 @@ export default function AdminControlPanel() {
                     }
                     style={{ fontSize: "11px", marginBottom: "6px", width: "100%" }}
                   />
-                  <button
-                    type="button"
-                    onClick={() => handleSaveHomepageImage(slot.key)}
-                    disabled={savingSlotKey === slot.key || !chosen}
-                    style={{
-                      backgroundColor: "#005ea5",
-                      color: "#fff",
-                      border: "none",
-                      padding: "4px 10px",
-                      fontWeight: "bold",
-                      cursor: "pointer",
-                      fontSize: "11.5px",
-                    }}
-                  >
-                    {savingSlotKey === slot.key
-                      ? lang === "en"
-                        ? "Uploading..."
-                        : "আপলোড হচ্ছে..."
-                      : lang === "en"
-                      ? "Save Image"
-                      : "ছবি সেভ করুন"}
-                  </button>
+                  <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      onClick={() => handleSaveHomepageImage(slot.key)}
+                      disabled={savingSlotKey === slot.key || !chosen}
+                      style={{
+                        backgroundColor: "#005ea5",
+                        color: "#fff",
+                        border: "none",
+                        padding: "4px 10px",
+                        fontWeight: "bold",
+                        cursor: "pointer",
+                        fontSize: "11.5px",
+                      }}
+                    >
+                      {savingSlotKey === slot.key
+                        ? lang === "en"
+                          ? "Uploading..."
+                          : "আপলোড হচ্ছে..."
+                        : lang === "en"
+                        ? "Save Image"
+                        : "ছবি সেভ করুন"}
+                    </button>
+
+                    {currentImg && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteHomepageImage(slot.key)}
+                        disabled={deletingSlotKey === slot.key}
+                        style={{
+                          backgroundColor: "#dc2626",
+                          color: "#fff",
+                          border: "none",
+                          padding: "4px 10px",
+                          fontWeight: "bold",
+                          cursor: "pointer",
+                          fontSize: "11.5px",
+                        }}
+                      >
+                        {deletingSlotKey === slot.key
+                          ? lang === "en"
+                            ? "Removing..."
+                            : "মুছছে..."
+                          : lang === "en"
+                          ? "Remove"
+                          : "ছবি মুছুন"}
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}
