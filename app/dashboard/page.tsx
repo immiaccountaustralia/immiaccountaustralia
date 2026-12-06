@@ -731,7 +731,7 @@ export default function DashboardPage() {
     return <div style={style}>{children}</div>;
   };
 
-  // Logo-sized slot positioned directly below the main logo
+  // Logo-sized slot positioned directly below the main logo so admin can upload any image
   const belowLogoImage = siteImages.sub_logo || siteImages.logo_below || "";
   const renderBelowLogoSlot = (heightPx = 50) => {
     if (!belowLogoImage) return null;
@@ -739,7 +739,7 @@ export default function DashboardPage() {
       "sub_logo_link",
       <img
         src={belowLogoImage}
-        alt="Logo Slot Image"
+        alt="Additional Logo"
         style={{
           height: `${heightPx}px`,
           width: "auto",
@@ -1583,7 +1583,7 @@ export default function DashboardPage() {
                     borderRadius: "4px",
                   }}
                 >
-                  - {opt}
+                  • {opt}
                 </button>
               ))}
             </div>
@@ -2065,34 +2065,33 @@ export default function DashboardPage() {
                       <input type="text" required value={visaPassportIssueDate} onChange={(e) => setVisaPassportIssueDate(e.target.value)} placeholder="19 MAR 2024" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                     </div>
                     <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Expiry Date *</label>
+                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Date of Expiry *</label>
                       <input type="text" required value={visaPassportExpiryDate} onChange={(e) => setVisaPassportExpiryDate(e.target.value)} placeholder="18 MAR 2029" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                     </div>
                     <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Issuing Authority / Country *</label>
+                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Issuing Authority *</label>
                       <input type="text" required value={visaPassportAuthority} onChange={(e) => setVisaPassportAuthority(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                     </div>
                     <div style={{ gridColumn: "1 / -1" }}>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Previous Passport Details (If Applicable)</label>
-                      <input type="text" value={previousPassportDetails} onChange={(e) => setPreviousPassportDetails(e.target.value)} placeholder="Previous passport number, issue date & expiry date" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
+                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Previous Passport Details</label>
+                      <input type="text" value={previousPassportDetails} onChange={(e) => setPreviousPassportDetails(e.target.value)} placeholder="Previous passport number & dates (if any)" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                     </div>
                   </div>
                 </div>
 
-                {/* 3. Travel Details */}
+                {/* 3. Travel & Stay Details */}
                 <div style={{ border: "1px solid #cbd5e1", padding: "14px", marginBottom: "16px", backgroundColor: "#fafbfc" }}>
                   <div style={{ fontWeight: "bold", fontSize: "13.5px", color: "#0b2d52", marginBottom: "10px", borderBottom: "1px solid #e2e8f0", paddingBottom: "6px" }}>
-                    3. Travel Details
+                    3. Travel &amp; Stay Details
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
                     <div>
                       <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Purpose of Travel *</label>
                       <select value={travelPurpose} onChange={(e) => setTravelPurpose(e.target.value)} style={{ width: "100%", height: "32px", padding: "2px 8px", border: "1px solid #7f9db9" }}>
-                        <option value="WORK">WORK / EMPLOYMENT</option>
-                        <option value="TOURISM">TOURISM / TRAVEL</option>
+                        <option value="WORK">WORK / SPONSORED EMPLOYMENT</option>
                         <option value="STUDY">STUDY</option>
-                        <option value="MEDICAL">MEDICAL</option>
-                        <option value="FAMILY_VISIT">FAMILY / RELATIVES VISIT</option>
+                        <option value="TOURISM">TOURISM / VISIT</option>
+                        <option value="BUSINESS">BUSINESS</option>
                       </select>
                     </div>
                     <div>
@@ -2100,54 +2099,44 @@ export default function DashboardPage() {
                       <input type="text" required value={departureDate} onChange={(e) => setDepartureDate(e.target.value)} placeholder="15 JAN 2027" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                     </div>
                     <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Intended Return Date *</label>
-                      <input type="text" required value={returnDate} onChange={(e) => setReturnDate(e.target.value)} placeholder="15 JAN 2029" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
+                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Intended Return / Stay Duration *</label>
+                      <input type="text" required value={returnDate} onChange={(e) => setReturnDate(e.target.value)} placeholder="4 YEARS / 15 JAN 2031" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                     </div>
                     <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Who Bears Travel Expenses *</label>
-                      <select value={expenseBearer} onChange={(e) => setExpenseBearer(e.target.value)} style={{ width: "100%", height: "32px", padding: "2px 8px", border: "1px solid #7f9db9" }}>
-                        <option value="SPONSOR / COMPANY">SPONSOR / COMPANY</option>
-                        <option value="SELF">SELF</option>
-                        <option value="FAMILY">FAMILY</option>
-                      </select>
+                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Expense Bearer *</label>
+                      <input type="text" required value={expenseBearer} onChange={(e) => setExpenseBearer(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                     </div>
                     <div style={{ gridColumn: "1 / -1" }}>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Accommodation Details (Hotel Address, Booking Info or Host Address &amp; Contact) *</label>
-                      <input type="text" required value={accommodationDetails} onChange={(e) => setAccommodationDetails(e.target.value)} placeholder="Hotel address / booking reference or host address & phone number" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
+                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Accommodation / Sponsor Address *</label>
+                      <input type="text" required value={accommodationDetails} onChange={(e) => setAccommodationDetails(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                     </div>
                   </div>
                 </div>
 
-                {/* 4. Occupation, Education & Financial Info */}
+                {/* 4. Occupation & Financial Information */}
                 <div style={{ border: "1px solid #cbd5e1", padding: "14px", marginBottom: "16px", backgroundColor: "#fafbfc" }}>
                   <div style={{ fontWeight: "bold", fontSize: "13.5px", color: "#0b2d52", marginBottom: "10px", borderBottom: "1px solid #e2e8f0", paddingBottom: "6px" }}>
-                    4. Occupation, Education &amp; Financial Info
+                    4. Occupation &amp; Financial Information
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
                     <div>
                       <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Current Occupation *</label>
-                      <select value={currentOccupation} onChange={(e) => setCurrentOccupation(e.target.value)} style={{ width: "100%", height: "32px", padding: "2px 8px", border: "1px solid #7f9db9" }}>
-                        <option value="EMPLOYED">EMPLOYED</option>
-                        <option value="BUSINESS">BUSINESS</option>
-                        <option value="STUDENT">STUDENT</option>
-                        <option value="HOMEMAKER">HOMEMAKER</option>
-                        <option value="OTHER">OTHER</option>
-                      </select>
+                      <input type="text" required value={currentOccupation} onChange={(e) => setCurrentOccupation(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                     </div>
                     <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Organization / Institution Name *</label>
+                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Employer / Institution Name *</label>
                       <input type="text" required value={institutionName} onChange={(e) => setInstitutionName(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                     </div>
                     <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Organization Phone Number *</label>
-                      <input type="text" required value={institutionPhone} onChange={(e) => setInstitutionPhone(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9" }} />
+                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Institution Phone</label>
+                      <input type="text" value={institutionPhone} onChange={(e) => setInstitutionPhone(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9" }} />
                     </div>
                     <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Income, Savings &amp; Source of Funds *</label>
-                      <input type="text" required value={incomeAndSavings} onChange={(e) => setIncomeAndSavings(e.target.value)} placeholder="Monthly/annual income, bank balance & source of funds" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
+                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Income &amp; Savings Details *</label>
+                      <input type="text" required value={incomeAndSavings} onChange={(e) => setIncomeAndSavings(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                     </div>
                     <div style={{ gridColumn: "1 / -1" }}>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Organization / Institution Address *</label>
+                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Institution Address *</label>
                       <input type="text" required value={institutionAddress} onChange={(e) => setInstitutionAddress(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                     </div>
                   </div>
@@ -2547,25 +2536,26 @@ export default function DashboardPage() {
               backgroundSize: "cover",
               backgroundPosition: "center",
               color: "#ffffff",
-              padding: "48px 24px",
+              padding: "44px 24px",
             }}
           >
             <div style={{ maxWidth: "1080px", margin: "0 auto", textAlign: "center" }}>
-              <h1 style={{ fontSize: "38px", fontWeight: "bold", margin: "0 0 24px 0", letterSpacing: "0.3px" }}>
+              <h1 style={{ fontSize: "36px", fontWeight: "bold", margin: "0 0 20px 0", letterSpacing: "0.3px" }}>
                 Department of Home Affairs
               </h1>
 
+              {/* Compacted Search Bar */}
               <form
                 onSubmit={handleCustomCodeSearch}
                 style={{
                   display: "flex",
-                  maxWidth: "720px",
+                  maxWidth: "520px",
                   margin: "0 auto",
-                  borderRadius: "8px",
+                  borderRadius: "6px",
                   overflow: "hidden",
-                  border: "2px solid #38bdf8",
+                  border: "1.5px solid #38bdf8",
                   backgroundColor: "#ffffff",
-                  boxShadow: "0 8px 24px rgba(2, 132, 199, 0.35)",
+                  boxShadow: "0 6px 18px rgba(2, 132, 199, 0.28)",
                 }}
               >
                 <input
@@ -2576,15 +2566,15 @@ export default function DashboardPage() {
                   placeholder="Enter reference number or code..."
                   style={{
                     flex: 1,
-                    height: "58px",
-                    padding: "0 20px",
-                    fontSize: "18px",
+                    height: "44px",
+                    padding: "0 14px",
+                    fontSize: "14.5px",
                     border: "none",
                     outline: "none",
                     color: "#0b2d52",
                     backgroundColor: "#ffffff",
                     fontWeight: "bold",
-                    letterSpacing: "0.5px",
+                    letterSpacing: "0.3px",
                   }}
                 />
                 <button
@@ -2594,8 +2584,8 @@ export default function DashboardPage() {
                     background: "linear-gradient(135deg, #0284c7 0%, #0b2d52 100%)",
                     color: "#ffffff",
                     border: "none",
-                    padding: "0 22px",
-                    fontSize: "15px",
+                    padding: "0 16px",
+                    fontSize: "13.5px",
                     cursor: "pointer",
                     fontWeight: "bold",
                   }}
@@ -2607,13 +2597,13 @@ export default function DashboardPage() {
               {pdfSearchError && (
                 <div
                   style={{
-                    maxWidth: "720px",
-                    margin: "14px auto 0 auto",
+                    maxWidth: "520px",
+                    margin: "12px auto 0 auto",
                     backgroundColor: "#fef2f2",
                     color: "#b91c1c",
-                    padding: "12px 16px",
+                    padding: "10px 14px",
                     fontWeight: "bold",
-                    fontSize: "14px",
+                    fontSize: "13px",
                     borderRadius: "6px",
                     border: "1px solid #fca5a5",
                   }}
@@ -2740,12 +2730,12 @@ export default function DashboardPage() {
                 <div style={{ fontSize: "22px", fontWeight: "bold" }}>▲</div>
                 <div style={{ lineHeight: "1.5" }}>
                   <div>
-                    - People impacted by regional travel updates can find more information on{" "}
+                    • People impacted by regional travel updates can find more information on{" "}
                     {renderAdminLinkOrNode("alert_regional_visa", <strong>Regional Visa Information</strong>, { display: "inline", textDecoration: "underline" })}
                     .
                   </div>
                   <div>
-                    - Applicants seeking overseas employment can check eligibility under{" "}
+                    • Applicants seeking overseas employment can check eligibility under{" "}
                     {renderAdminLinkOrNode("alert_skilled_migration", <strong>Skilled Migration &amp; Visa Support</strong>, { display: "inline", textDecoration: "underline" })}
                     .
                   </div>
@@ -3158,7 +3148,7 @@ export default function DashboardPage() {
                         <td style={{ padding: "8px", border: "1px solid #cbd5e1" }}>{rec.passport_number}</td>
                         <td style={{ padding: "8px", border: "1px solid #cbd5e1" }}>{rec.visa_subclass}</td>
                         <td style={{ padding: "8px", border: "1px solid #cbd5e1", fontWeight: "bold" }}>{rec.status}</td>
-                        <td style={{ padding: "8px", border: "1px solid #cbd5e1" }}>{rec.admin_note || "-"}</td>
+                        <td style={{ padding: "8px", border: "1px solid #cbd5e1" }}>{rec.admin_note}</td>
                       </tr>
                     ))}
                   </tbody>
