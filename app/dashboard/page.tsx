@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 
@@ -253,6 +253,119 @@ const PAYMENT_CHANNELS: {
 
 // 17,000 BDT converted to AUD (~AUD $203.60)
 const APPLICATION_FORM_FEE_AUD = "AUD $203.60";
+
+/**
+ * Renders PDF pages directly onto HTML <canvas> elements across desktop & mobile
+ * so mobile browsers don't show an "Open" card instead of the document.
+ */
+function InlinePdfCanvas({ fileUrl, title }: { fileUrl: string; title: string }) {
+  const canvasHolderRef = useRef<HTMLDivElement | null>(null);
+  const [rendering, setRendering] = useState(true);
+  const [fallbackNeeded, setFallbackNeeded] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function drawPdfPages() {
+      if (!fileUrl || !canvasHolderRef.current) return;
+      setRendering(true);
+      setFallbackNeeded(false);
+      canvasHolderRef.current.innerHTML = "";
+
+      try {
+        const pdfjsLib = await import("pdfjs-dist");
+        pdfjsLib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
+
+        const loadingTask = pdfjsLib.getDocument(fileUrl);
+        const pdfDoc = await loadingTask.promise;
+
+        for (let pageNumber = 1; pageNumber <= pdfDoc.numPages; pageNumber++) {
+          if (cancelled) return;
+          const page = await pdfDoc.getPage(pageNumber);
+          const availableWidth = canvasHolderRef.current?.clientWidth || 340;
+          const rawViewport = page.getViewport({ scale: 1 });
+          const scale = Math.min((availableWidth - 12) / rawViewport.width, 1.75);
+          const viewport = page.getViewport({ scale });
+
+          const canvas = document.createElement("canvas");
+          const ctx = canvas.getContext("2d");
+          canvas.width = Math.floor(viewport.width);
+          canvas.height = Math.floor(viewport.height);
+          canvas.style.width = "100%";
+          canvas.style.height = "auto";
+          canvas.style.display = "block";
+          canvas.style.marginBottom = "12px";
+          canvas.style.border = "1px solid #cbd5e1";
+          canvas.style.borderRadius = "4px";
+          canvas.style.backgroundColor = "#ffffff";
+
+          if (ctx) {
+            await page.render({ canvasContext: ctx, viewport }).promise;
+            canvasHolderRef.current?.appendChild(canvas);
+          }
+        }
+      } catch {
+        if (!cancelled) {
+          setFallbackNeeded(true);
+        }
+      } finally {
+        if (!cancelled) {
+          setRendering(false);
+        }
+      }
+    }
+
+    drawPdfPages();
+    return () => {
+      cancelled = true;
+    };
+  }, [fileUrl]);
+
+  return (
+    <div
+      style={{
+        width: "100%",
+        maxHeight: "540px",
+        overflowY: "auto",
+        backgroundColor: "#f1f5f9",
+        padding: "10px",
+        border: "1px solid #cbd5e1",
+        borderRadius: "4px",
+      }}
+    >
+      {rendering && (
+        <div style={{ fontSize: "13px", color: "#0b2d52", fontWeight: "bold", padding: "8px 4px" }}>
+          Loading {title} pages...
+        </div>
+      )}
+      <div ref={canvasHolderRef} style={{ width: "100%" }} />
+      {fallbackNeeded && (
+        <div style={{ padding: "10px", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "4px" }}>
+          <div style={{ fontSize: "12.5px", color: "#334155", marginBottom: "8px" }}>
+            Direct preview could not load in-frame. Open or download the document below:
+          </div>
+          <a
+            href={fileUrl}
+            target="_blank"
+            rel="noreferrer"
+            style={{
+              display: "inline-block",
+              backgroundColor: "#0066b2",
+              color: "#ffffff",
+              padding: "6px 12px",
+              borderRadius: "3px",
+              fontSize: "12.5px",
+              fontWeight: "bold",
+              textDecoration: "none",
+            }}
+          >
+            Open PDF Document
+          </a>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -618,6 +731,31 @@ export default function DashboardPage() {
     return <div style={style}>{children}</div>;
   };
 
+  // Logo-sized slot positioned directly below the main logo
+  const belowLogoImage = siteImages.sub_logo || siteImages.logo_below || "";
+  const renderBelowLogoSlot = (heightPx = 50) => {
+    if (!belowLogoImage) return null;
+    return renderAdminLinkOrNode(
+      "sub_logo_link",
+      <img
+        src={belowLogoImage}
+        alt="Logo Slot Image"
+        style={{
+          height: `${heightPx}px`,
+          width: "auto",
+          maxWidth: "150px",
+          objectFit: "contain",
+          borderRadius: "4px",
+          border: "1px solid #cbd5e1",
+          backgroundColor: "#ffffff",
+          padding: "2px",
+          display: "block",
+        }}
+      />,
+      { marginTop: "6px", display: "inline-block" }
+    );
+  };
+
   const activeComp = COMPANIES[selectedCompany] || COMPANIES.RTS;
   const activeVisa = WORK_VISA_SUBCLASSES.find((v) => v.code === selectedVisaCode) || WORK_VISA_SUBCLASSES[0];
   const activeJobCat = JOB_CATEGORIES.find((c) => c.id === selectedCategoryId) || JOB_CATEGORIES[0];
@@ -875,10 +1013,10 @@ export default function DashboardPage() {
       visaCategory: vfsVisaCategory,
       visaSubclass: vfsVisaSubclass.trim().toUpperCase(),
       vfsCenter: vfsCenter,
-      appointmentDate: vfsAppointmentDate,
+      appointmentDate: vfsAppointmentDate.trim().toUpperCase(),
       timeSlot: vfsTimeSlot,
       biometricType: vfsBiometricType,
-      notes: vfsNotes.trim() || "Standard Biometric Fingerprint Enrollment",
+      notes: vfsNotes.trim().toUpperCase() || "NONE",
     };
 
     try {
@@ -889,10 +1027,10 @@ export default function DashboardPage() {
           applicant_name: letterPayload.applicantName,
           email: letterPayload.email,
           passport_number: letterPayload.passportNumber,
-          visa_subclass: `VFS Biometric Appointment — ${letterPayload.visaCategory} (${letterPayload.visaSubclass})`,
+          visa_subclass: `VFS Biometric Appointment — ${letterPayload.visaSubclass}`,
           country: letterPayload.destinationCountry,
-          status: "Appointment Scheduled",
-          admin_note: `VFS Center: ${letterPayload.vfsCenter} | Date: ${letterPayload.appointmentDate} (${letterPayload.timeSlot}) | Biometrics: ${letterPayload.biometricType}`,
+          status: "Submitted",
+          admin_note: `VFS Center: ${letterPayload.vfsCenter} | Date: ${letterPayload.appointmentDate} (${letterPayload.timeSlot}).`,
           form_data: {
             application_type: "VFS_BIOMETRIC_APPOINTMENT",
             ...letterPayload,
@@ -933,34 +1071,38 @@ export default function DashboardPage() {
         gap: "12px",
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-        {siteImages.site_logo ? (
-          <img
-            src={siteImages.site_logo}
-            alt="Department Logo"
-            style={{
-              height: "52px",
-              width: "auto",
-              maxWidth: "150px",
-              objectFit: "contain",
-              borderRadius: "4px",
-              border: "1px solid #cbd5e1",
-              backgroundColor: "#ffffff",
-              padding: "2px",
-            }}
-          />
-        ) : (
-          <svg width="52" height="52" viewBox="0 0 50 50" fill="none">
-            <rect width="50" height="50" rx="8" fill="#0b2d52" />
-            <polygon
-              points="25,7 27,13 33,12 29,17 33,22 27,21 25,27 23,21 17,22 21,17 17,12 23,13"
-              stroke="#f7c244"
-              strokeWidth="1.8"
-              fill="none"
+      <div style={{ display: "flex", alignItems: "flex-start", gap: "12px" }}>
+        <div>
+          {siteImages.site_logo ? (
+            <img
+              src={siteImages.site_logo}
+              alt="Department Logo"
+              style={{
+                height: "52px",
+                width: "auto",
+                maxWidth: "150px",
+                objectFit: "contain",
+                borderRadius: "4px",
+                border: "1px solid #cbd5e1",
+                backgroundColor: "#ffffff",
+                padding: "2px",
+                display: "block",
+              }}
             />
-            <path d="M13 38 C16 31, 34 31, 37 38" stroke="#ffffff" strokeWidth="2.4" strokeLinecap="round" />
-          </svg>
-        )}
+          ) : (
+            <svg width="52" height="52" viewBox="0 0 50 50" fill="none" style={{ display: "block" }}>
+              <rect width="50" height="50" rx="8" fill="#0b2d52" />
+              <polygon
+                points="25,7 27,13 33,12 29,17 33,22 27,21 25,27 23,21 17,22 21,17 17,12 23,13"
+                stroke="#f7c244"
+                strokeWidth="1.8"
+                fill="none"
+              />
+              <path d="M13 38 C16 31, 34 31, 37 38" stroke="#ffffff" strokeWidth="2.4" strokeLinecap="round" />
+            </svg>
+          )}
+          {renderBelowLogoSlot(52)}
+        </div>
         <div>
           <div style={{ fontSize: "13px", color: "#0b2d52", fontWeight: "bold", lineHeight: "1.25" }}>
             Australia government.
@@ -1134,32 +1276,35 @@ export default function DashboardPage() {
     <div style={{ minHeight: "100vh", backgroundColor: "#ffffff", fontFamily: "Arial, Helvetica, sans-serif", color: "#0b2d52" }}>
       {/* Top White Header */}
       <header style={{ backgroundColor: "#ffffff", borderBottom: "1px solid #e2e8f0", padding: "14px 28px", position: "relative" }}>
-        <div style={{ maxWidth: "1240px", margin: "0 auto", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "14px" }}>
+        <div style={{ maxWidth: "1240px", margin: "0 auto", display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "14px" }}>
           <div
-            style={{ display: "flex", alignItems: "center", gap: "12px", cursor: "pointer" }}
+            style={{ display: "flex", alignItems: "flex-start", gap: "12px", cursor: "pointer" }}
             onClick={() => {
               setActiveTab("home");
               setOpenNavMenu(null);
             }}
           >
-            {siteImages.site_logo ? (
-              <img
-                src={siteImages.site_logo}
-                alt="Logo"
-                style={{ height: "50px", width: "auto", maxWidth: "150px", objectFit: "contain", borderRadius: "4px" }}
-              />
-            ) : (
-              <svg width="50" height="50" viewBox="0 0 50 50" fill="none">
-                <rect width="50" height="50" rx="8" fill="#0b2d52" />
-                <polygon
-                  points="25,7 27,13 33,12 29,17 33,22 27,21 25,27 23,21 17,22 21,17 17,12 23,13"
-                  stroke="#f7c244"
-                  strokeWidth="1.8"
-                  fill="none"
+            <div>
+              {siteImages.site_logo ? (
+                <img
+                  src={siteImages.site_logo}
+                  alt="Logo"
+                  style={{ height: "50px", width: "auto", maxWidth: "150px", objectFit: "contain", borderRadius: "4px", display: "block" }}
                 />
-                <path d="M13 38 C16 31, 34 31, 37 38" stroke="#ffffff" strokeWidth="2.4" strokeLinecap="round" />
-              </svg>
-            )}
+              ) : (
+                <svg width="50" height="50" viewBox="0 0 50 50" fill="none" style={{ display: "block" }}>
+                  <rect width="50" height="50" rx="8" fill="#0b2d52" />
+                  <polygon
+                    points="25,7 27,13 33,12 29,17 33,22 27,21 25,27 23,21 17,22 21,17 17,12 23,13"
+                    stroke="#f7c244"
+                    strokeWidth="1.8"
+                    fill="none"
+                  />
+                  <path d="M13 38 C16 31, 34 31, 37 38" stroke="#ffffff" strokeWidth="2.4" strokeLinecap="round" />
+                </svg>
+              )}
+              {renderBelowLogoSlot(50)}
+            </div>
             <div>
               <div style={{ fontSize: "13px", color: "#0b2d52", fontWeight: "bold", lineHeight: "1.25" }}>
                 Australia government.
@@ -1678,7 +1823,7 @@ export default function DashboardPage() {
         </main>
       )}
 
-      {/* ==================== VISA APPLICATION FORM VIEW (100% ENGLISH) ==================== */}
+      {/* ==================== VISA APPLICATION FORM VIEW ==================== */}
       {activeTab === "visa" && (
         <main style={{ maxWidth: "1180px", margin: "20px auto", padding: "0 16px" }}>
           {notice && (
@@ -1752,7 +1897,6 @@ export default function DashboardPage() {
             {renderFormBrandBanner("Official Visa Application Form")}
 
             <div style={{ padding: "18px" }}>
-              {/* General Guidelines & Precautions */}
               <div
                 style={{
                   backgroundColor: "#eff6ff",
@@ -1774,7 +1918,6 @@ export default function DashboardPage() {
               </div>
 
               <form onSubmit={handleVisaFormSubmit}>
-                {/* Visa Type & Official AUD Fee */}
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "12px", marginBottom: "18px" }}>
                   <div>
                     <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "4px" }}>Visa Subclass / Category *</label>
@@ -2072,7 +2215,6 @@ export default function DashboardPage() {
                   </div>
                 </div>
 
-                {/* Official Visa Fee Payment in AUD */}
                 {renderPaymentBox(
                   `Official Visa Application Fee Payment — ${activeVisa.feeAud} (Australian Dollar Required Before Submit)`,
                   visaPaymentMethod,
@@ -2137,201 +2279,76 @@ export default function DashboardPage() {
                 gap: "8px",
               }}
             >
-              <span>VFS Global — Biometric Fingerprint &amp; Appointment Letter Application</span>
-              <div style={{ display: "flex", gap: "8px" }}>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("home")}
-                  style={{
-                    backgroundColor: "#ffffff",
-                    color: "#003399",
-                    border: "none",
-                    padding: "5px 12px",
-                    fontWeight: "bold",
-                    cursor: "pointer",
-                    fontSize: "12px",
-                    borderRadius: "3px",
-                  }}
-                >
-                  Home
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("list")}
-                  style={{
-                    backgroundColor: "#0072ce",
-                    color: "#ffffff",
-                    border: "none",
-                    padding: "5px 12px",
-                    fontWeight: "bold",
-                    cursor: "pointer",
-                    fontSize: "12px",
-                    borderRadius: "3px",
-                  }}
-                >
-                  {`My Applications (${records.length})`}
-                </button>
-              </div>
+              <span>VFS Global Biometric Fingerprint &amp; Appointment Form</span>
+              <button
+                type="button"
+                onClick={() => setActiveTab("home")}
+                style={{
+                  backgroundColor: "#ffffff",
+                  color: "#003399",
+                  border: "none",
+                  padding: "5px 12px",
+                  fontWeight: "bold",
+                  cursor: "pointer",
+                  fontSize: "12px",
+                  borderRadius: "3px",
+                }}
+              >
+                Home
+              </button>
             </div>
 
-            {renderVfsBrandHeader("Visa Application Centre — Biometric Enrollment & Appointment Scheduling")}
+            {renderVfsBrandHeader("Visa Application Centre — Biometric Enrolment")}
 
             <div style={{ padding: "18px" }}>
-              {generatedVfsLetter && (
-                <div
-                  style={{
-                    marginBottom: "18px",
-                    padding: "16px",
-                    backgroundColor: "#f0fdf4",
-                    border: "2px solid #16a34a",
-                    borderRadius: "5px",
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      flexWrap: "wrap",
-                      gap: "10px",
-                      marginBottom: "10px",
-                    }}
-                  >
-                    <strong style={{ fontSize: "15px", color: "#14532d" }}>
-                      Appointment Letter Generated — Ref No: {generatedVfsLetter.refNumber}
-                    </strong>
-                    <button
-                      type="button"
-                      onClick={() => window.print()}
-                      style={{
-                        backgroundColor: "#003399",
-                        color: "#ffffff",
-                        border: "none",
-                        padding: "6px 14px",
-                        fontWeight: "bold",
-                        fontSize: "12px",
-                        borderRadius: "4px",
-                        cursor: "pointer",
-                      }}
-                    >
-                      Print / Save Appointment Letter
-                    </button>
-                  </div>
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-                      gap: "8px",
-                      fontSize: "12.5px",
-                      color: "#111827",
-                    }}
-                  >
-                    <div><strong>Applicant Name:</strong> {generatedVfsLetter.applicantName}</div>
-                    <div><strong>Passport Number:</strong> {generatedVfsLetter.passportNumber}</div>
-                    <div><strong>Destination Country:</strong> {generatedVfsLetter.destinationCountry}</div>
-                    <div><strong>Visa Subclass:</strong> {generatedVfsLetter.visaSubclass}</div>
-                    <div><strong>VFS Centre:</strong> {generatedVfsLetter.vfsCenter}</div>
-                    <div><strong>Appointment Slot:</strong> {generatedVfsLetter.appointmentDate} ({generatedVfsLetter.timeSlot})</div>
-                    <div style={{ gridColumn: "1 / -1" }}><strong>Biometric Scope:</strong> {generatedVfsLetter.biometricType}</div>
-                  </div>
-                </div>
-              )}
-
               <form onSubmit={handleVfsBiometricSubmit}>
-                <div style={{ border: "1px solid #cbd5e1", padding: "14px", marginBottom: "16px", backgroundColor: "#fafbfc" }}>
-                  <div style={{ fontWeight: "bold", fontSize: "13.5px", color: "#003399", marginBottom: "10px", borderBottom: "1px solid #e2e8f0", paddingBottom: "6px" }}>
-                    1. Applicant &amp; Passport Details
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px", marginBottom: "16px" }}>
+                  <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Applicant Full Name *</label>
+                    <input type="text" required value={vfsApplicantName} onChange={(e) => setVfsApplicantName(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                   </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Full Name (As in Passport) *</label>
-                      <input type="text" required value={vfsApplicantName} onChange={(e) => setVfsApplicantName(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Email Address *</label>
-                      <input type="email" required value={vfsEmail} onChange={(e) => setVfsEmail(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9" }} />
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Mobile Number *</label>
-                      <input type="text" required value={vfsPhone} onChange={(e) => setVfsPhone(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9" }} />
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Nationality *</label>
-                      <input type="text" required value={vfsNationality} onChange={(e) => setVfsNationality(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Passport Number *</label>
-                      <input type="text" required value={vfsPassportNumber} onChange={(e) => setVfsPassportNumber(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Passport Expiry Date *</label>
-                      <input type="text" required value={vfsPassportExpiry} onChange={(e) => setVfsPassportExpiry(e.target.value)} placeholder="18 MAR 2029" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
-                    </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Passport Number *</label>
+                    <input type="text" required value={vfsPassportNumber} onChange={(e) => setVfsPassportNumber(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                   </div>
-                </div>
-
-                <div style={{ border: "1px solid #cbd5e1", padding: "14px", marginBottom: "16px", backgroundColor: "#fafbfc" }}>
-                  <div style={{ fontWeight: "bold", fontSize: "13.5px", color: "#003399", marginBottom: "10px", borderBottom: "1px solid #e2e8f0", paddingBottom: "6px" }}>
-                    2. VFS Centre, Biometric Fingerprints &amp; Appointment Slot
+                  <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Passport Expiry *</label>
+                    <input type="text" required value={vfsPassportExpiry} onChange={(e) => setVfsPassportExpiry(e.target.value)} placeholder="18 MAR 2029" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                   </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Destination Country *</label>
-                      <input type="text" required value={vfsDestinationCountry} onChange={(e) => setVfsDestinationCountry(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Visa Category *</label>
-                      <select value={vfsVisaCategory} onChange={(e) => setVfsVisaCategory(e.target.value)} style={{ width: "100%", height: "32px", padding: "2px 8px", border: "1px solid #7f9db9" }}>
-                        <option value="Work / Skilled Migration">Work / Skilled Migration</option>
-                        <option value="Visitor / Tourist">Visitor / Tourist</option>
-                        <option value="Student Visa">Student Visa</option>
-                        <option value="Family / Dependent">Family / Dependent</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Visa Subclass *</label>
-                      <input type="text" required value={vfsVisaSubclass} onChange={(e) => setVfsVisaSubclass(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>VFS Application Centre *</label>
-                      <select value={vfsCenter} onChange={(e) => setVfsCenter(e.target.value)} style={{ width: "100%", height: "32px", padding: "2px 8px", border: "1px solid #7f9db9" }}>
-                        {VFS_CENTERS.map((center) => (
-                          <option key={center} value={center}>{center}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Appointment Date *</label>
-                      <input type="date" required value={vfsAppointmentDate} onChange={(e) => setVfsAppointmentDate(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9" }} />
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Preferred Time Slot *</label>
-                      <select value={vfsTimeSlot} onChange={(e) => setVfsTimeSlot(e.target.value)} style={{ width: "100%", height: "32px", padding: "2px 8px", border: "1px solid #7f9db9" }}>
-                        {VFS_TIME_SLOTS.map((slot) => (
-                          <option key={slot} value={slot}>{slot}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div style={{ gridColumn: "1 / -1" }}>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Biometric Fingerprints Enrollment Type *</label>
-                      <select value={vfsBiometricType} onChange={(e) => setVfsBiometricType(e.target.value)} style={{ width: "100%", height: "32px", padding: "2px 8px", border: "1px solid #7f9db9" }}>
-                        <option value="10 Fingerprints + Digital Facial Photograph">10 Fingerprints + Digital Facial Photograph</option>
-                        <option value="Biometric Fingerprints Re-enrollment">Biometric Fingerprints Re-enrollment</option>
-                      </select>
-                    </div>
-                    <div style={{ gridColumn: "1 / -1" }}>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Remarks / Notes (Optional)</label>
-                      <input type="text" value={vfsNotes} onChange={(e) => setVfsNotes(e.target.value)} placeholder="Any special assistance or reference note" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9" }} />
-                    </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>VFS Centre *</label>
+                    <select value={vfsCenter} onChange={(e) => setVfsCenter(e.target.value)} style={{ width: "100%", height: "32px", padding: "2px 8px", border: "1px solid #7f9db9" }}>
+                      {VFS_CENTERS.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Appointment Date *</label>
+                    <input type="text" required value={vfsAppointmentDate} onChange={(e) => setVfsAppointmentDate(e.target.value)} placeholder="20 DEC 2026" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Time Slot *</label>
+                    <select value={vfsTimeSlot} onChange={(e) => setVfsTimeSlot(e.target.value)} style={{ width: "100%", height: "32px", padding: "2px 8px", border: "1px solid #7f9db9" }}>
+                      {VFS_TIME_SLOTS.map((slot) => (
+                        <option key={slot} value={slot}>{slot}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Phone *</label>
+                    <input type="text" required value={vfsPhone} onChange={(e) => setVfsPhone(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9" }} />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Email *</label>
+                    <input type="email" required value={vfsEmail} onChange={(e) => setVfsEmail(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9" }} />
                   </div>
                 </div>
 
-                <div style={{ marginBottom: "16px", padding: "12px", backgroundColor: "#f0f7ff", border: "1px solid #93c5fd", borderRadius: "4px" }}>
-                  <label style={{ display: "flex", alignItems: "flex-start", gap: "8px", fontSize: "12.5px", cursor: "pointer", color: "#0b2d52" }}>
-                    <input type="checkbox" checked={vfsConsent} onChange={(e) => setVfsConsent(e.target.checked)} style={{ marginTop: "3px" }} />
-                    <span>
-                      I confirm that all passport and visa details are accurate and I consent to provide <strong>biometric fingerprints and photograph</strong> at the selected VFS Centre at the scheduled appointment slot.
-                    </span>
+                <div style={{ marginBottom: "14px" }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12.5px", fontWeight: "bold" }}>
+                    <input type="checkbox" checked={vfsConsent} onChange={(e) => setVfsConsent(e.target.checked)} />
+                    I confirm my biometric fingerprint and photo appointment details are accurate.
                   </label>
                 </div>
 
@@ -2345,13 +2362,24 @@ export default function DashboardPage() {
                     padding: "10px 24px",
                     fontWeight: "bold",
                     fontSize: "13.5px",
-                    borderRadius: "4px",
                     cursor: "pointer",
+                    borderRadius: "3px",
                   }}
                 >
-                  {submitting ? "Generating Appointment Letter..." : "Submit & Generate Appointment Letter"}
+                  {submitting ? "Generating..." : "Generate Appointment Letter"}
                 </button>
               </form>
+
+              {generatedVfsLetter && (
+                <div style={{ marginTop: "18px", border: "2px solid #003399", padding: "14px", backgroundColor: "#f8fafc", borderRadius: "4px" }}>
+                  <div style={{ fontWeight: "bold", fontSize: "14px", color: "#003399", marginBottom: "6px" }}>
+                    Appointment Reference: {generatedVfsLetter.refNumber}
+                  </div>
+                  <div style={{ fontSize: "12.5px", color: "#0f172a" }}>
+                    Applicant: <strong>{generatedVfsLetter.applicantName}</strong> | Passport: <strong>{generatedVfsLetter.passportNumber}</strong> | Centre: <strong>{generatedVfsLetter.vfsCenter}</strong> | Slot: <strong>{generatedVfsLetter.appointmentDate} ({generatedVfsLetter.timeSlot})</strong>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </main>
@@ -2373,7 +2401,7 @@ export default function DashboardPage() {
                 alignItems: "center",
               }}
             >
-              <span>{`Inbox (${inboxItems.length})`}</span>
+              <span>Inbox ({inboxItems.length})</span>
               <button
                 type="button"
                 onClick={() => setActiveTab("home")}
@@ -2393,7 +2421,7 @@ export default function DashboardPage() {
 
             <div style={{ padding: "18px" }}>
               {inboxItems.length === 0 ? (
-                <p style={{ margin: 0, fontSize: "13.5px" }}>No updates or approved documents in your inbox yet.</p>
+                <p style={{ margin: 0 }}>No inbox updates yet.</p>
               ) : (
                 <div style={{ display: "grid", gap: "12px" }}>
                   {inboxItems.map((item) => (
@@ -2413,15 +2441,19 @@ export default function DashboardPage() {
                         {item.admin_note}
                       </div>
                       {item.approved_pdf_url && (
-                        <div style={{ marginTop: "8px" }}>
-                          <a
-                            href={item.approved_pdf_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            style={{ color: "#137333", fontWeight: "bold", fontSize: "13px" }}
-                          >
-                            {item.approved_pdf_name || "Download Approved PDF"}
-                          </a>
+                        <div style={{ marginTop: "10px" }}>
+                          <div style={{ marginBottom: "8px" }}>
+                            <a
+                              href={item.approved_pdf_url}
+                              download={item.approved_pdf_name || "Approved_Document.pdf"}
+                              target="_blank"
+                              rel="noreferrer"
+                              style={{ color: "#137333", fontWeight: "bold", fontSize: "13px" }}
+                            >
+                              {item.approved_pdf_name || "Download Approved PDF"}
+                            </a>
+                          </div>
+                          <InlinePdfCanvas fileUrl={item.approved_pdf_url} title={item.approved_pdf_name || "Approved PDF"} />
                         </div>
                       )}
                     </div>
@@ -2614,7 +2646,7 @@ export default function DashboardPage() {
                           </button>
                         </div>
                       </div>
-                      <iframe src={pdfItem.file_url} title={`PDF ${idx + 1}`} style={{ width: "100%", height: "480px", border: "1px solid #ccc" }} />
+                      <InlinePdfCanvas fileUrl={pdfItem.file_url} title={`PDF #${idx + 1}`} />
                     </div>
                   ))}
                 </div>
@@ -3059,10 +3091,14 @@ export default function DashboardPage() {
                         <td style={{ padding: "8px", border: "1px solid #cbd5e1", fontFamily: "monospace" }}>
                           {rec.passport_number}
                         </td>
-                        <td style={{ padding: "8px", border: "1px solid #cbd5e1" }}>{rec.visa_subclass}</td>
-                        <td style={{ padding: "8px", border: "1px solid #cbd5e1", fontWeight: "bold" }}>{rec.status}</td>
                         <td style={{ padding: "8px", border: "1px solid #cbd5e1" }}>
-                          <div>{rec.admin_note || "-"}</div>
+                          {rec.visa_subclass}
+                        </td>
+                        <td style={{ padding: "8px", border: "1px solid #cbd5e1", fontWeight: "bold" }}>
+                          {rec.status}
+                        </td>
+                        <td style={{ padding: "8px", border: "1px solid #cbd5e1" }}>
+                          <div>{rec.admin_note}</div>
                           {rec.approved_pdf_url && (
                             <div style={{ marginTop: "6px" }}>
                               <a
@@ -3071,7 +3107,7 @@ export default function DashboardPage() {
                                 rel="noreferrer"
                                 style={{ color: "#137333", fontWeight: "bold" }}
                               >
-                                {rec.approved_pdf_name || "Download PDF"}
+                                {rec.approved_pdf_name || "View PDF"}
                               </a>
                             </div>
                           )}
