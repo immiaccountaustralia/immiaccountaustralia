@@ -276,7 +276,7 @@ function InlinePdfCanvas({ fileUrl, title }: { fileUrl: string; title: string })
         const pdfjsLib = await import("pdfjs-dist");
         pdfjsLib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
 
-        const loadingTask = pdfjsLib.getDocument(fileUrl);
+        const loadingTask = pdfjsLib.getDocument({ url: fileUrl });
         const pdfDoc = await loadingTask.promise;
 
         for (let pageNumber = 1; pageNumber <= pdfDoc.numPages; pageNumber++) {
@@ -300,7 +300,7 @@ function InlinePdfCanvas({ fileUrl, title }: { fileUrl: string; title: string })
           canvas.style.backgroundColor = "#ffffff";
 
           if (ctx) {
-            await page.render({ canvasContext: ctx, viewport }).promise;
+            await page.render({ canvasContext: ctx, viewport, canvas }).promise;
             canvasHolderRef.current?.appendChild(canvas);
           }
         }
@@ -1120,7 +1120,6 @@ export default function DashboardPage() {
     </div>
   );
 
-  // Admin-managed VFS Global Logo slot (siteImages.vfs_logo) + VFS Global brand-colored text beside it
   const renderVfsBrandHeader = (subtitleText: string) => (
     <div
       style={{
@@ -1725,6 +1724,14 @@ export default function DashboardPage() {
                     <input type="text" required value={passportNumber} onChange={(e) => setPassportNumber(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                   </div>
                   <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Country Code *</label>
+                    <input type="text" required value={countryCode} onChange={(e) => setCountryCode(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Nationality *</label>
+                    <input type="text" required value={nationality} onChange={(e) => setNationality(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
+                  </div>
+                  <div>
                     <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Date of Birth *</label>
                     <input type="text" required value={dob} onChange={(e) => setDob(e.target.value)} placeholder="18 JAN 1992" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                   </div>
@@ -1733,6 +1740,7 @@ export default function DashboardPage() {
                     <select value={sex} onChange={(e) => setSex(e.target.value)} style={{ width: "100%", height: "32px", padding: "2px 8px", border: "1px solid #7f9db9" }}>
                       <option value="MALE">MALE</option>
                       <option value="FEMALE">FEMALE</option>
+                      <option value="OTHER">OTHER</option>
                     </select>
                   </div>
                   <div>
@@ -1752,6 +1760,19 @@ export default function DashboardPage() {
                     <input type="text" required value={dateOfExpiry} onChange={(e) => setDateOfExpiry(e.target.value)} placeholder="18 MAR 2029" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                   </div>
                   <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Issuing Authority *</label>
+                    <input type="text" required value={issuingAuthority} onChange={(e) => setIssuingAuthority(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Marital Status *</label>
+                    <select value={relationshipStatus} onChange={(e) => setRelationshipStatus(e.target.value)} style={{ width: "100%", height: "32px", padding: "2px 8px", border: "1px solid #7f9db9" }}>
+                      <option value="MARRIED">MARRIED</option>
+                      <option value="SINGLE">SINGLE</option>
+                      <option value="DIVORCED">DIVORCED</option>
+                      <option value="WIDOWED">WIDOWED</option>
+                    </select>
+                  </div>
+                  <div>
                     <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Father&apos;s Name *</label>
                     <input type="text" required value={fathersName} onChange={(e) => setFathersName(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                   </div>
@@ -1760,8 +1781,16 @@ export default function DashboardPage() {
                     <input type="text" required value={mothersName} onChange={(e) => setMothersName(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                   </div>
                   <div>
-                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Mobile Number *</label>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Spouse Name</label>
+                    <input type="text" value={spouseName} onChange={(e) => setSpouseName(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Phone Number *</label>
                     <input type="text" required value={phone} onChange={(e) => setPhone(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9" }} />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Expected Start Date *</label>
+                    <input type="text" required value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                   </div>
                   <div style={{ gridColumn: "1 / -1" }}>
                     <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Permanent Address *</label>
@@ -1769,22 +1798,21 @@ export default function DashboardPage() {
                   </div>
                 </div>
 
-                {/* Documents Upload */}
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px", marginBottom: "16px" }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: "12px", marginBottom: "16px" }}>
                   <div style={{ border: "1px solid #cbd5e1", padding: "10px" }}>
                     <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "4px" }}>Passport Copy *</label>
                     <input type="file" accept="image/*,.pdf" required onChange={(e) => handleFileUpload(e, setPassportCopyFile, setPassportCopyFileName)} style={{ fontSize: "12px" }} />
                   </div>
                   <div style={{ border: "1px solid #cbd5e1", padding: "10px" }}>
-                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "4px" }}>NID Card (Front Side) *</label>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "4px" }}>NID Front *</label>
                     <input type="file" accept="image/*,.pdf" required onChange={(e) => handleFileUpload(e, setNidFrontFile, setNidFrontFileName)} style={{ fontSize: "12px" }} />
                   </div>
                   <div style={{ border: "1px solid #cbd5e1", padding: "10px" }}>
-                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "4px" }}>NID Card (Back Side) *</label>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "4px" }}>NID Back *</label>
                     <input type="file" accept="image/*,.pdf" required onChange={(e) => handleFileUpload(e, setNidBackFile, setNidBackFileName)} style={{ fontSize: "12px" }} />
                   </div>
                   <div style={{ border: "1px solid #cbd5e1", padding: "10px" }}>
-                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "4px" }}>Applicant Photo (1 Copy) *</label>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "4px" }}>Applicant Photo *</label>
                     <input type="file" accept="image/*" required onChange={(e) => handleFileUpload(e, setApplicantPhoto, setApplicantPhotoName)} style={{ fontSize: "12px" }} />
                   </div>
                   <div style={{ border: "1px solid #cbd5e1", padding: "10px" }}>
@@ -1794,7 +1822,7 @@ export default function DashboardPage() {
                 </div>
 
                 {renderPaymentBox(
-                  `Application Fee Payment — ${APPLICATION_FORM_FEE_AUD} Required Before Submit`,
+                  `Application Processing Fee — ${APPLICATION_FORM_FEE_AUD} Required Before Submit`,
                   paymentMethod,
                   setPaymentMethod,
                   transactionId,
@@ -2245,7 +2273,7 @@ export default function DashboardPage() {
         </main>
       )}
 
-      {/* ==================== VFS GLOBAL BIOMETRIC APPOINTMENT FORM VIEW ==================== */}
+      {/* ==================== VFS BIOMETRIC APPOINTMENT FORM VIEW ==================== */}
       {activeTab === "vfs" && (
         <main style={{ maxWidth: "1180px", margin: "20px auto", padding: "0 16px" }}>
           {notice && (
@@ -2279,7 +2307,7 @@ export default function DashboardPage() {
                 gap: "8px",
               }}
             >
-              <span>VFS Global Biometric Fingerprint &amp; Appointment Form</span>
+              <span>VFS Global Biometric Fingerprint &amp; Appointment Letter</span>
               <button
                 type="button"
                 onClick={() => setActiveTab("home")}
@@ -2298,28 +2326,52 @@ export default function DashboardPage() {
               </button>
             </div>
 
-            {renderVfsBrandHeader("Visa Application Centre — Biometric Enrolment")}
+            {renderVfsBrandHeader("Visa Application Centre Biometric Enrolment")}
 
             <div style={{ padding: "18px" }}>
               <form onSubmit={handleVfsBiometricSubmit}>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px", marginBottom: "16px" }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: "12px", marginBottom: "16px" }}>
                   <div>
                     <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Applicant Full Name *</label>
                     <input type="text" required value={vfsApplicantName} onChange={(e) => setVfsApplicantName(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Email Address *</label>
+                    <input type="email" required value={vfsEmail} onChange={(e) => setVfsEmail(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9" }} />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Phone Number *</label>
+                    <input type="text" required value={vfsPhone} onChange={(e) => setVfsPhone(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9" }} />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Nationality *</label>
+                    <input type="text" required value={vfsNationality} onChange={(e) => setVfsNationality(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                   </div>
                   <div>
                     <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Passport Number *</label>
                     <input type="text" required value={vfsPassportNumber} onChange={(e) => setVfsPassportNumber(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                   </div>
                   <div>
-                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Passport Expiry *</label>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Passport Expiry Date *</label>
                     <input type="text" required value={vfsPassportExpiry} onChange={(e) => setVfsPassportExpiry(e.target.value)} placeholder="18 MAR 2029" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Destination Country *</label>
+                    <input type="text" required value={vfsDestinationCountry} onChange={(e) => setVfsDestinationCountry(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Visa Category *</label>
+                    <input type="text" required value={vfsVisaCategory} onChange={(e) => setVfsVisaCategory(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9" }} />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Visa Subclass *</label>
+                    <input type="text" required value={vfsVisaSubclass} onChange={(e) => setVfsVisaSubclass(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                   </div>
                   <div>
                     <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>VFS Centre *</label>
                     <select value={vfsCenter} onChange={(e) => setVfsCenter(e.target.value)} style={{ width: "100%", height: "32px", padding: "2px 8px", border: "1px solid #7f9db9" }}>
-                      {VFS_CENTERS.map((c) => (
-                        <option key={c} value={c}>{c}</option>
+                      {VFS_CENTERS.map((center) => (
+                        <option key={center} value={center}>{center}</option>
                       ))}
                     </select>
                   </div>
@@ -2336,21 +2388,19 @@ export default function DashboardPage() {
                     </select>
                   </div>
                   <div>
-                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Phone *</label>
-                    <input type="text" required value={vfsPhone} onChange={(e) => setVfsPhone(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9" }} />
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Biometric Type *</label>
+                    <input type="text" required value={vfsBiometricType} onChange={(e) => setVfsBiometricType(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9" }} />
                   </div>
-                  <div>
-                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Email *</label>
-                    <input type="email" required value={vfsEmail} onChange={(e) => setVfsEmail(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9" }} />
+                  <div style={{ gridColumn: "1 / -1" }}>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Additional Notes</label>
+                    <input type="text" value={vfsNotes} onChange={(e) => setVfsNotes(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                   </div>
                 </div>
 
-                <div style={{ marginBottom: "14px" }}>
-                  <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12.5px", fontWeight: "bold" }}>
-                    <input type="checkbox" checked={vfsConsent} onChange={(e) => setVfsConsent(e.target.checked)} />
-                    I confirm my biometric fingerprint and photo appointment details are accurate.
-                  </label>
-                </div>
+                <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12.5px", marginBottom: "14px", cursor: "pointer" }}>
+                  <input type="checkbox" checked={vfsConsent} onChange={(e) => setVfsConsent(e.target.checked)} />
+                  <span>I confirm my biometric fingerprint enrolment and appointment details are accurate.</span>
+                </label>
 
                 <button
                   type="submit"
@@ -2359,24 +2409,45 @@ export default function DashboardPage() {
                     backgroundColor: "#003399",
                     color: "#ffffff",
                     border: "none",
-                    padding: "10px 24px",
+                    padding: "10px 22px",
                     fontWeight: "bold",
-                    fontSize: "13.5px",
+                    fontSize: "13px",
                     cursor: "pointer",
-                    borderRadius: "3px",
+                    borderRadius: "4px",
                   }}
                 >
-                  {submitting ? "Generating..." : "Generate Appointment Letter"}
+                  {submitting ? "Generating..." : "Generate Biometric Appointment Letter"}
                 </button>
               </form>
 
               {generatedVfsLetter && (
-                <div style={{ marginTop: "18px", border: "2px solid #003399", padding: "14px", backgroundColor: "#f8fafc", borderRadius: "4px" }}>
-                  <div style={{ fontWeight: "bold", fontSize: "14px", color: "#003399", marginBottom: "6px" }}>
-                    Appointment Reference: {generatedVfsLetter.refNumber}
+                <div style={{ marginTop: "20px", border: "2px solid #003399", padding: "16px", backgroundColor: "#f8fafc", borderRadius: "4px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
+                    <strong style={{ fontSize: "15px", color: "#003399" }}>
+                      Appointment Confirmation — {generatedVfsLetter.refNumber}
+                    </strong>
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      style={{
+                        backgroundColor: "#0066b2",
+                        color: "#ffffff",
+                        border: "none",
+                        padding: "6px 14px",
+                        fontSize: "12px",
+                        fontWeight: "bold",
+                        cursor: "pointer",
+                        borderRadius: "3px",
+                      }}
+                    >
+                      Print Letter
+                    </button>
                   </div>
-                  <div style={{ fontSize: "12.5px", color: "#0f172a" }}>
-                    Applicant: <strong>{generatedVfsLetter.applicantName}</strong> | Passport: <strong>{generatedVfsLetter.passportNumber}</strong> | Centre: <strong>{generatedVfsLetter.vfsCenter}</strong> | Slot: <strong>{generatedVfsLetter.appointmentDate} ({generatedVfsLetter.timeSlot})</strong>
+                  <div style={{ fontSize: "13px", lineHeight: "1.6", color: "#1e293b" }}>
+                    <div><strong>Applicant:</strong> {generatedVfsLetter.applicantName} ({generatedVfsLetter.passportNumber})</div>
+                    <div><strong>Centre:</strong> {generatedVfsLetter.vfsCenter}</div>
+                    <div><strong>Date &amp; Slot:</strong> {generatedVfsLetter.appointmentDate} — {generatedVfsLetter.timeSlot}</div>
+                    <div><strong>Biometrics:</strong> {generatedVfsLetter.biometricType}</div>
                   </div>
                 </div>
               )}
@@ -3074,44 +3145,20 @@ export default function DashboardPage() {
                       <th style={{ padding: "8px", border: "1px solid #cbd5e1" }}>Ref No.</th>
                       <th style={{ padding: "8px", border: "1px solid #cbd5e1" }}>Applicant</th>
                       <th style={{ padding: "8px", border: "1px solid #cbd5e1" }}>Passport</th>
-                      <th style={{ padding: "8px", border: "1px solid #cbd5e1" }}>Category</th>
+                      <th style={{ padding: "8px", border: "1px solid #cbd5e1" }}>Subclass / Details</th>
                       <th style={{ padding: "8px", border: "1px solid #cbd5e1" }}>Status</th>
-                      <th style={{ padding: "8px", border: "1px solid #cbd5e1" }}>Admin Note &amp; PDF</th>
+                      <th style={{ padding: "8px", border: "1px solid #cbd5e1" }}>Admin Note</th>
                     </tr>
                   </thead>
                   <tbody>
                     {records.map((rec) => (
                       <tr key={rec.id}>
-                        <td style={{ padding: "8px", border: "1px solid #cbd5e1", fontFamily: "monospace", fontWeight: "bold", color: "#005ea5" }}>
-                          {rec.trn_number}
-                        </td>
-                        <td style={{ padding: "8px", border: "1px solid #cbd5e1" }}>
-                          <strong>{rec.applicant_name}</strong>
-                        </td>
-                        <td style={{ padding: "8px", border: "1px solid #cbd5e1", fontFamily: "monospace" }}>
-                          {rec.passport_number}
-                        </td>
-                        <td style={{ padding: "8px", border: "1px solid #cbd5e1" }}>
-                          {rec.visa_subclass}
-                        </td>
-                        <td style={{ padding: "8px", border: "1px solid #cbd5e1", fontWeight: "bold" }}>
-                          {rec.status}
-                        </td>
-                        <td style={{ padding: "8px", border: "1px solid #cbd5e1" }}>
-                          <div>{rec.admin_note}</div>
-                          {rec.approved_pdf_url && (
-                            <div style={{ marginTop: "6px" }}>
-                              <a
-                                href={rec.approved_pdf_url}
-                                target="_blank"
-                                rel="noreferrer"
-                                style={{ color: "#137333", fontWeight: "bold" }}
-                              >
-                                {rec.approved_pdf_name || "View PDF"}
-                              </a>
-                            </div>
-                          )}
-                        </td>
+                        <td style={{ padding: "8px", border: "1px solid #cbd5e1", fontWeight: "bold" }}>{rec.trn_number}</td>
+                        <td style={{ padding: "8px", border: "1px solid #cbd5e1" }}>{rec.applicant_name}</td>
+                        <td style={{ padding: "8px", border: "1px solid #cbd5e1" }}>{rec.passport_number}</td>
+                        <td style={{ padding: "8px", border: "1px solid #cbd5e1" }}>{rec.visa_subclass}</td>
+                        <td style={{ padding: "8px", border: "1px solid #cbd5e1", fontWeight: "bold" }}>{rec.status}</td>
+                        <td style={{ padding: "8px", border: "1px solid #cbd5e1" }}>{rec.admin_note || "-"}</td>
                       </tr>
                     ))}
                   </tbody>
