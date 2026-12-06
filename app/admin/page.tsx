@@ -47,6 +47,29 @@ interface SiteLinkRecord {
 
 const ADMIN_EMAIL = "ahosanarafat311@gmail.com";
 
+const PAYMENT_RECEIVING_SLOTS = [
+  {
+    key: "payment_bkash",
+    label: "bKash Number (বিকাশ নম্বর)",
+    placeholder: "যেমন: 017XXXXXXXX (Personal / Agent)",
+  },
+  {
+    key: "payment_nagad",
+    label: "Nagad Number (নগদ নম্বর)",
+    placeholder: "যেমন: 018XXXXXXXX (Personal / Merchant)",
+  },
+  {
+    key: "payment_rocket",
+    label: "Rocket Number (রকেট নম্বর)",
+    placeholder: "যেমন: 019XXXXXXXX-X",
+  },
+  {
+    key: "payment_bank",
+    label: "Bank Account Details (ব্যাংক অ্যাকাউন্ট)",
+    placeholder: "ব্যাংকের নাম, অ্যাকাউন্ট নম্বর ও শাখা/রাউটিং",
+  },
+];
+
 const IMAGE_SLOTS = [
   { key: "vfs_logo", label: "VFS Global Logo Image (VFS Global / বিএসএফ গ্লোবাল লোগো)" },
   { key: "login_logo", label: "Login Page Logo Image (Separate Login Logo)" },
@@ -184,7 +207,7 @@ export default function AdminControlPanel() {
   const [accountRequests, setAccountRequests] = useState<AccountRequestRecord[]>([]);
   const [siteImages, setSiteImages] = useState<Record<string, string>>({});
 
-  // হোমপেজ লিংক স্টেটস
+  // হোমপেজ লিংক ও রিসিভিং পেমেন্ট নম্বর স্টেটস
   const [siteLinkInputs, setSiteLinkInputs] = useState<Record<string, string>>({});
   const [savingLinkKey, setSavingLinkKey] = useState<string | null>(null);
   const [deletingLinkKey, setDeletingLinkKey] = useState<string | null>(null);
@@ -300,12 +323,54 @@ export default function AdminControlPanel() {
     }
   };
 
+  const handleSavePaymentReceivingValue = async (slotKey: string) => {
+    const cleanVal = (siteLinkInputs[slotKey] || "").trim();
+    if (!cleanVal) {
+      alert(
+        lang === "en"
+          ? "Please enter a payment number or bank details first."
+          : "আগে পেমেন্ট নম্বর বা ব্যাংক তথ্য লিখুন।"
+      );
+      return;
+    }
+
+    setSavingLinkKey(slotKey);
+    try {
+      const { error } = await supabase
+        .from("site_links")
+        .upsert(
+          [
+            {
+              link_key: slotKey,
+              url: cleanVal,
+              updated_at: new Date().toISOString(),
+            },
+          ],
+          { onConflict: "link_key" }
+        );
+
+      if (error) throw error;
+
+      setSiteLinkInputs((prev) => ({ ...prev, [slotKey]: cleanVal }));
+      await fetchSiteLinks();
+      alert(
+        lang === "en"
+          ? "Payment receiving info saved!"
+          : "পেমেন্ট রিসিভিং তথ্য সফলভাবে সেভ হয়েছে!"
+      );
+    } catch (err: any) {
+      alert(err.message || "Error saving payment receiving details.");
+    } finally {
+      setSavingLinkKey(null);
+    }
+  };
+
   const handleDeleteSiteLink = async (linkKey: string) => {
     if (
       !confirm(
         lang === "en"
-          ? `Remove saved link for "${linkKey}"?`
-          : `"${linkKey}" অপশনের সেভ করা লিংক মুছে ফেলবেন?`
+          ? `Remove saved entry for "${linkKey}"?`
+          : `"${linkKey}" অপশনের সেভ করা তথ্য মুছে ফেলবেন?`
       )
     ) {
       return;
@@ -317,9 +382,10 @@ export default function AdminControlPanel() {
       if (error) throw error;
 
       setSiteLinkInputs((prev) => ({ ...prev, [linkKey]: "" }));
-      alert(lang === "en" ? "Link removed!" : "লিংক মুছে ফেলা হয়েছে!");
+      await fetchSiteLinks();
+      alert(lang === "en" ? "Removed successfully!" : "সফলভাবে মুছে ফেলা হয়েছে!");
     } catch (err: any) {
-      alert(err.message || "Error deleting link.");
+      alert(err.message || "Error removing entry.");
     } finally {
       setDeletingLinkKey(null);
     }
@@ -1049,6 +1115,117 @@ export default function AdminControlPanel() {
       </header>
 
       <main style={{ maxWidth: "1240px", margin: "18px auto", padding: "0 16px 40px" }}>
+        {/* পেমেন্ট রিসিভিং নম্বর ও ব্যাংক তথ্য ম্যানেজার (bKash, Nagad, Rocket, Bank) */}
+        <div style={{ backgroundColor: "#ffffff", border: "2px solid #0b2d52", marginBottom: "18px" }}>
+          <div
+            style={{
+              backgroundColor: "#0b2d52",
+              color: "#ffffff",
+              padding: "9px 14px",
+              fontWeight: "bold",
+              fontSize: "13.5px",
+            }}
+          >
+            {lang === "en"
+              ? "Payment Receiving Numbers & Bank Details (bKash, Nagad, Rocket, Bank)"
+              : "পেমেন্ট রিসিভিং নম্বর ও ব্যাংক তথ্য (যে নম্বরে আবেদনকারীরা পেমেন্ট করবেন)"}
+          </div>
+          <div
+            style={{
+              padding: "14px",
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+              gap: "12px",
+            }}
+          >
+            {PAYMENT_RECEIVING_SLOTS.map((slot) => {
+              const currentVal = siteLinkInputs[slot.key] || "";
+              return (
+                <div
+                  key={slot.key}
+                  style={{
+                    border: "1px solid #cbd5e1",
+                    padding: "10px",
+                    backgroundColor: "#f8fafc",
+                  }}
+                >
+                  <div style={{ fontWeight: "bold", fontSize: "12px", color: "#0b2d52", marginBottom: "6px" }}>
+                    {slot.label}
+                  </div>
+                  <input
+                    type="text"
+                    value={currentVal}
+                    onChange={(e) =>
+                      setSiteLinkInputs((prev) => ({
+                        ...prev,
+                        [slot.key]: e.target.value,
+                      }))
+                    }
+                    placeholder={slot.placeholder}
+                    style={{
+                      width: "100%",
+                      height: "30px",
+                      padding: "2px 8px",
+                      border: "1px solid #94a3b8",
+                      marginBottom: "8px",
+                      backgroundColor: "#ffffff",
+                    }}
+                  />
+                  <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      onClick={() => handleSavePaymentReceivingValue(slot.key)}
+                      disabled={savingLinkKey === slot.key}
+                      style={{
+                        backgroundColor: "#137333",
+                        color: "#ffffff",
+                        border: "none",
+                        padding: "4px 12px",
+                        fontWeight: "bold",
+                        cursor: "pointer",
+                        fontSize: "11.5px",
+                      }}
+                    >
+                      {savingLinkKey === slot.key
+                        ? lang === "en"
+                          ? "Saving..."
+                          : "সেভ হচ্ছে..."
+                        : lang === "en"
+                        ? "Save Number"
+                        : "নম্বর সেভ করুন"}
+                    </button>
+
+                    {currentVal && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteSiteLink(slot.key)}
+                        disabled={deletingLinkKey === slot.key}
+                        style={{
+                          backgroundColor: "#dc2626",
+                          color: "#ffffff",
+                          border: "none",
+                          padding: "4px 10px",
+                          fontWeight: "bold",
+                          cursor: "pointer",
+                          fontSize: "11.5px",
+                        }}
+                      >
+                        {deletingLinkKey === slot.key
+                          ? lang === "en"
+                            ? "Removing..."
+                            : "মুছছে..."
+                          : lang === "en"
+                          ? "Remove"
+                          : "মুছুন"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
         {/* VFS Global / বিএসএফ গ্লোবাল অ্যাপ্লিকেশন ফর্ম: অ্যাপ্রুভাল ও সদস্যের অ্যাকাউন্টে PDF পাঠানো */}
         <div style={{ backgroundColor: "#ffffff", border: "2px solid #1b365d", marginBottom: "18px" }}>
           <div
