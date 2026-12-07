@@ -17,7 +17,7 @@ interface ApplicationRecord {
   admin_note: string;
   approved_pdf_url?: string;
   approved_pdf_name?: string;
-  form_data: any;
+  form_data: Record<string, any> | null;
   created_at: string;
 }
 
@@ -138,14 +138,15 @@ const HOMEPAGE_LINK_SLOTS = [
 ];
 
 const isVfsGlobalApplication = (app: ApplicationRecord): boolean => {
+  const fd = app.form_data && typeof app.form_data === "object" ? app.form_data : {};
   const combinedText = [
     app.visa_subclass,
     app.country,
-    app.form_data?.application_type,
-    app.form_data?.portal,
-    app.form_data?.provider,
-    app.form_data?.center_type,
-    app.form_data?.form_source,
+    fd.application_type,
+    fd.portal,
+    fd.provider,
+    fd.center_type,
+    fd.form_source,
   ]
     .filter(Boolean)
     .join(" ")
@@ -154,7 +155,7 @@ const isVfsGlobalApplication = (app: ApplicationRecord): boolean => {
   return combinedText.includes("vfs") || combinedText.includes("বিএসএফ গ্লোবাল");
 };
 
-const extractPaymentSummary = (formData: any) => {
+const extractPaymentSummary = (formData: Record<string, any> | null | undefined) => {
   const fd = formData && typeof formData === "object" ? formData : {};
   const pInfo = fd.payment_info && typeof fd.payment_info === "object" ? fd.payment_info : {};
 
@@ -245,26 +246,6 @@ export default function AdminControlPanel() {
   const [savingDocRowId, setSavingDocRowId] = useState<string | null>(null);
   const [generatedLinkMsg, setGeneratedLinkMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    const isAdmin = localStorage.getItem("royal_admin_unlocked");
-    if (isAdmin === "true") {
-      setUnlocked(true);
-      fetchAllApplications();
-      fetchDocLinks();
-      fetchSiteImages();
-      fetchSiteLinks();
-      fetchAccountRequests();
-    } else {
-      router.replace("/");
-    }
-  }, [router]);
-
-  const handleAdminLogout = () => {
-    localStorage.removeItem("royal_admin_unlocked");
-    setUnlocked(false);
-    router.push("/");
-  };
-
   const fetchSiteLinks = async () => {
     try {
       const { data, error } = await supabase.from("site_links").select("*");
@@ -278,8 +259,119 @@ export default function AdminControlPanel() {
         setSiteLinkInputs(map);
       }
     } catch {
-      // site_links টেবিল তৈরি না থাকলে SQL রান করতে হবে
+      // site_links টেবিল না থাকলে উপেক্ষা করা হবে
     }
+  };
+
+  const fetchAccountRequests = async () => {
+    const { data, error } = await supabase
+      .from("account_requests")
+      .select("*")
+      .order("created_at", { ascending: false });
+    if (!error && data) {
+      setAccountRequests(data);
+      const statusMap: Record<string, string> = {};
+      data.forEach((item: AccountRequestRecord) => {
+        statusMap[item.id] = item.status || "Pending";
+      });
+      setReqStatusEdits(statusMap);
+    }
+  };
+
+  const fetchSiteImages = async () => {
+    const { data, error } = await supabase.from("site_images").select("*");
+    if (!error && data) {
+      const map: Record<string, string> = {};
+      data.forEach((row: any) => {
+        if (row.slot_key && row.image_url) {
+          map[row.slot_key] = row.image_url;
+        }
+      });
+      setSiteImages(map);
+    }
+  };
+
+  const fetchAllApplications = async () => {
+    setLoading(true);
+    const { data, error } = await supabase
+      .from("visa_applications")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (!error && data) {
+      setApplications(data);
+      const initialEdits: Record<string, { status: string; admin_note: string }> = {};
+      data.forEach((item: ApplicationRecord) => {
+        initialEdits[item.id] = {
+          status: item.status || "Submitted",
+          admin_note: item.admin_note || "",
+        };
+      });
+      setEdits(initialEdits);
+
+      const visaList = data.filter(
+        (item: ApplicationRecord) => item.form_data?.application_type === "VISA_APPLICATION"
+      );
+      if (visaList.length > 0) {
+        setSelectedVisaApp((prev) => {
+          if (!prev) return visaList[0];
+          return visaList.find((v: ApplicationRecord) => v.id === prev.id) || visaList[0];
+        });
+      } else {
+        setSelectedVisaApp(null);
+      }
+
+      const vfsList = data.filter((item: ApplicationRecord) => isVfsGlobalApplication(item));
+      if (vfsList.length > 0) {
+        setSelectedVfsApp((prev) => {
+          if (!prev) return vfsList[0];
+          return vfsList.find((v: ApplicationRecord) => v.id === prev.id) || vfsList[0];
+        });
+      } else {
+        setSelectedVfsApp(null);
+      }
+    }
+    setLoading(false);
+  };
+
+  const fetchDocLinks = async () => {
+    const { data, error } = await supabase
+      .from("document_links")
+      .select("*")
+      .order("created_at", { ascending: false });
+    if (!error && data) {
+      setDocLinks(data);
+      const rowMap: Record<string, { doc_code: string; applicant_name: string; file: File | null }> = {};
+      data.forEach((item: DocumentLinkRecord) => {
+        rowMap[item.id] = {
+          doc_code: item.doc_code || "",
+          applicant_name: item.applicant_name || "",
+          file: null,
+        };
+      });
+      setDocRowEdits(rowMap);
+    }
+  };
+
+  useEffect(() => {
+    const isAdmin = localStorage.getItem("royal_admin_unlocked");
+    if (isAdmin === "true") {
+      setUnlocked(true);
+      void fetchAllApplications();
+      void fetchDocLinks();
+      void fetchSiteImages();
+      void fetchSiteLinks();
+      void fetchAccountRequests();
+    } else {
+      router.replace("/");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router]);
+
+  const handleAdminLogout = () => {
+    localStorage.removeItem("royal_admin_unlocked");
+    setUnlocked(false);
+    router.push("/");
   };
 
   const handleSaveSiteLink = async (linkKey: string) => {
@@ -392,21 +484,6 @@ export default function AdminControlPanel() {
     }
   };
 
-  const fetchAccountRequests = async () => {
-    const { data, error } = await supabase
-      .from("account_requests")
-      .select("*")
-      .order("created_at", { ascending: false });
-    if (!error && data) {
-      setAccountRequests(data);
-      const statusMap: Record<string, string> = {};
-      data.forEach((item: AccountRequestRecord) => {
-        statusMap[item.id] = item.status || "Pending";
-      });
-      setReqStatusEdits(statusMap);
-    }
-  };
-
   const handleSaveAccountRequest = async (reqItem: AccountRequestRecord) => {
     const nextStatus = reqStatusEdits[reqItem.id] || reqItem.status || "Pending";
     setSavingReqId(reqItem.id);
@@ -516,19 +593,6 @@ export default function AdminControlPanel() {
     }
   };
 
-  const fetchSiteImages = async () => {
-    const { data, error } = await supabase.from("site_images").select("*");
-    if (!error && data) {
-      const map: Record<string, string> = {};
-      data.forEach((row: any) => {
-        if (row.slot_key && row.image_url) {
-          map[row.slot_key] = row.image_url;
-        }
-      });
-      setSiteImages(map);
-    }
-  };
-
   const handleSaveHomepageImage = async (slotKey: string) => {
     const file = selectedSlotFiles[slotKey];
     if (!file) {
@@ -543,7 +607,7 @@ export default function AdminControlPanel() {
       const { error: uploadError } = await supabase.storage
         .from("documents")
         .upload(filePath, file, {
-          contentType: file.type,
+          contentType: file.type || "image/jpeg",
           cacheControl: "0",
           upsert: true,
         });
@@ -619,68 +683,6 @@ export default function AdminControlPanel() {
     }
   };
 
-  const fetchAllApplications = async () => {
-    setLoading(true);
-    const { data, error } = await supabase
-      .from("visa_applications")
-      .select("*")
-      .order("created_at", { ascending: false });
-
-    if (!error && data) {
-      setApplications(data);
-      const initialEdits: Record<string, { status: string; admin_note: string }> = {};
-      data.forEach((item: ApplicationRecord) => {
-        initialEdits[item.id] = {
-          status: item.status || "Submitted",
-          admin_note: item.admin_note || "",
-        };
-      });
-      setEdits(initialEdits);
-
-      const visaList = data.filter(
-        (item: ApplicationRecord) => item.form_data?.application_type === "VISA_APPLICATION"
-      );
-      if (visaList.length > 0) {
-        setSelectedVisaApp((prev) => {
-          if (!prev) return visaList[0];
-          return visaList.find((v: ApplicationRecord) => v.id === prev.id) || visaList[0];
-        });
-      } else {
-        setSelectedVisaApp(null);
-      }
-
-      const vfsList = data.filter((item: ApplicationRecord) => isVfsGlobalApplication(item));
-      if (vfsList.length > 0) {
-        setSelectedVfsApp((prev) => {
-          if (!prev) return vfsList[0];
-          return vfsList.find((v: ApplicationRecord) => v.id === prev.id) || vfsList[0];
-        });
-      } else {
-        setSelectedVfsApp(null);
-      }
-    }
-    setLoading(false);
-  };
-
-  const fetchDocLinks = async () => {
-    const { data, error } = await supabase
-      .from("document_links")
-      .select("*")
-      .order("created_at", { ascending: false });
-    if (!error && data) {
-      setDocLinks(data);
-      const rowMap: Record<string, { doc_code: string; applicant_name: string; file: File | null }> = {};
-      data.forEach((item: DocumentLinkRecord) => {
-        rowMap[item.id] = {
-          doc_code: item.doc_code || "",
-          applicant_name: item.applicant_name || "",
-          file: null,
-        };
-      });
-      setDocRowEdits(rowMap);
-    }
-  };
-
   const handleAddPdfToCode = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanCode = customCode.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
@@ -709,12 +711,16 @@ export default function AdminControlPanel() {
         const storagePath = `doc_${cleanCode}_${Date.now()}.pdf`;
         const { error: uploadError } = await supabase.storage
           .from("documents")
-          .upload(storagePath, uploadPdfFile, { contentType: "application/pdf", upsert: true });
+          .upload(storagePath, uploadPdfFile, {
+            contentType: "application/pdf",
+            cacheControl: "0",
+            upsert: true,
+          });
 
         if (uploadError) throw uploadError;
 
         const { data: urlData } = supabase.storage.from("documents").getPublicUrl(storagePath);
-        finalFileName = uploadPdfFile.name;
+        finalFileName = uploadPdfFile.name || `${cleanCode}.pdf`;
         finalFileUrl = urlData.publicUrl;
       } else if (rawUrl) {
         const formattedUrl =
@@ -739,6 +745,8 @@ export default function AdminControlPanel() {
 
       const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
       setGeneratedLinkMsg(`${origin}/doc/${cleanCode}`);
+      setCustomCode("");
+      setDocHolderName("");
       setUploadPdfFile(null);
       setDirectPdfUrl("");
       await fetchDocLinks();
@@ -772,12 +780,16 @@ export default function AdminControlPanel() {
         const storagePath = `doc_${cleanCode}_saved_${Date.now()}.pdf`;
         const { error: uploadError } = await supabase.storage
           .from("documents")
-          .upload(storagePath, currentRow.file, { contentType: "application/pdf", upsert: true });
+          .upload(storagePath, currentRow.file, {
+            contentType: "application/pdf",
+            cacheControl: "0",
+            upsert: true,
+          });
 
         if (uploadError) throw uploadError;
 
         const { data: urlData } = supabase.storage.from("documents").getPublicUrl(storagePath);
-        nextFileName = currentRow.file.name;
+        nextFileName = currentRow.file.name || `${cleanCode}.pdf`;
         nextFileUrl = urlData.publicUrl;
       }
 
@@ -831,7 +843,11 @@ export default function AdminControlPanel() {
         const storagePath = `member_pdf_${app.trn_number}_${Date.now()}.pdf`;
         const { error: upErr } = await supabase.storage
           .from("documents")
-          .upload(storagePath, chosenPdf, { contentType: "application/pdf", upsert: true });
+          .upload(storagePath, chosenPdf, {
+            contentType: "application/pdf",
+            cacheControl: "0",
+            upsert: true,
+          });
 
         if (upErr) throw upErr;
 
@@ -977,7 +993,7 @@ export default function AdminControlPanel() {
     );
   };
 
-  const renderPaymentVerificationBox = (formData: any) => {
+  const renderPaymentVerificationBox = (formData: Record<string, any> | null | undefined) => {
     const payment = extractPaymentSummary(formData);
     return (
       <div
@@ -991,7 +1007,7 @@ export default function AdminControlPanel() {
         <div style={{ fontWeight: "bold", fontSize: "12.5px", color: "#92400e", marginBottom: "6px" }}>
           {lang === "en"
             ? "Payment Verification Details (Verify before Approval)"
-            : "পেমেন্ট যাচাইয়ের তথ্য (অ্যাপ্রুভ করার আগে মিলিয়ে নিন)"}
+            : "পেমেন্ট যাচাইয়ের তথ্য (অ্যাপ্রুভ করার আগে মিলিয়ে নিন)"}
         </div>
         <div
           style={{
@@ -1108,11 +1124,11 @@ export default function AdminControlPanel() {
           <button
             type="button"
             onClick={() => {
-              fetchAllApplications();
-              fetchDocLinks();
-              fetchAccountRequests();
-              fetchSiteImages();
-              fetchSiteLinks();
+              void fetchAllApplications();
+              void fetchDocLinks();
+              void fetchAccountRequests();
+              void fetchSiteImages();
+              void fetchSiteLinks();
             }}
             style={{
               backgroundColor: "#ffffff",
@@ -1145,7 +1161,7 @@ export default function AdminControlPanel() {
       </header>
 
       <main style={{ maxWidth: "1240px", margin: "18px auto", padding: "0 16px 40px" }}>
-        {/* পেমেন্ট রিসিভিং নম্বর ও ব্যাংক তথ্য ম্যানেজার (bKash, Nagad, Rocket, Bank) */}
+        {/* পেমেন্ট রিসিভিং নম্বর ও ব্যাংক তথ্য ম্যানেজার */}
         <div style={{ backgroundColor: "#ffffff", border: "2px solid #0b2d52", marginBottom: "18px" }}>
           <div
             style={{
@@ -1256,7 +1272,7 @@ export default function AdminControlPanel() {
           </div>
         </div>
 
-        {/* VFS Global / বিএসএফ গ্লোবাল অ্যাপ্লিকেশন ফর্ম: অ্যাপ্রুভাল ও সদস্যের অ্যাকাউন্টে PDF পাঠানো */}
+        {/* VFS Global অ্যাপ্লিকেশন ফর্ম */}
         <div style={{ backgroundColor: "#ffffff", border: "2px solid #1b365d", marginBottom: "18px" }}>
           <div
             style={{
@@ -1772,7 +1788,7 @@ export default function AdminControlPanel() {
                               </a>
                             </div>
                           )}
-                          {supportSrc && supportSrc.startsWith("data:image") && (
+                          {supportSrc && String(supportSrc).startsWith("data:image") && (
                             <div
                               style={{
                                 border: "1px solid #cbd5e1",
@@ -1794,7 +1810,7 @@ export default function AdminControlPanel() {
                               </a>
                             </div>
                           )}
-                          {paySrc && paySrc.startsWith("data:image") && (
+                          {paySrc && String(paySrc).startsWith("data:image") && (
                             <div
                               style={{
                                 border: "1px solid #cbd5e1",
@@ -2043,7 +2059,7 @@ export default function AdminControlPanel() {
             {loading ? (
               <p style={{ margin: 0 }}>{lang === "en" ? "Loading applications..." : "লোড হচ্ছে..."}</p>
             ) : filteredApplications.length === 0 ? (
-              <p style={{ margin: 0 }}>{lang === "en" ? "No applications found." : "কোনো আবেদন পাওয়া যায়নি।"}</p>
+              <p style={{ margin: 0 }}>{lang === "en" ? "No applications found." : "কোনো আবেদন পাওয়া যায়নি।"}</p>
             ) : (
               <table style={{ width: "100%", borderCollapse: "collapse", border: "1px solid #ccc", fontSize: "12px" }}>
                 <thead>
@@ -2324,7 +2340,7 @@ export default function AdminControlPanel() {
           </div>
         </div>
 
-        {/* সেকশন ৩: কাস্টম কোড বা সরাসরি PDF URL দিয়ে শেয়ারযোগ্য PDF লিংক তৈরি ও ম্যানেজমেন্ট */}
+        {/* সেকশন ৩: কাস্টম কোড বা সরাসরি PDF URL দিয়ে শেয়ারযোগ্য PDF লিংক তৈরি ও ম্যানেজমেন্ট */}
         <div style={{ backgroundColor: "#ffffff", border: "1px solid #b8c2cc", marginBottom: "18px" }}>
           <div style={{ backgroundColor: "#1b365d", color: "#ffffff", padding: "9px 14px", fontWeight: "bold", fontSize: "13.5px" }}>
             {lang === "en"
@@ -2624,6 +2640,7 @@ export default function AdminControlPanel() {
                               padding: "4px 12px",
                               fontWeight: "bold",
                               cursor: "pointer",
+                              fontSize: "11.5px",
                             }}
                           >
                             {savingLinkKey === slot.key
@@ -2631,10 +2648,9 @@ export default function AdminControlPanel() {
                                 ? "Saving..."
                                 : "সেভ হচ্ছে..."
                               : lang === "en"
-                              ? "Save Link"
-                              : "লিংক সেভ"}
+                              ? "Save"
+                              : "সেভ"}
                           </button>
-
                           {currentUrl && (
                             <button
                               type="button"
@@ -2647,6 +2663,7 @@ export default function AdminControlPanel() {
                                 padding: "4px 10px",
                                 fontWeight: "bold",
                                 cursor: "pointer",
+                                fontSize: "11.5px",
                               }}
                             >
                               {deletingLinkKey === slot.key
@@ -2668,88 +2685,123 @@ export default function AdminControlPanel() {
           </div>
         </div>
 
-        {/* সেকশন ৫: হোমপেজ, লগইন ও VFS Global ইমেজ স্লট ম্যানেজার */}
-        <div style={{ backgroundColor: "#ffffff", border: "1px solid #b8c2cc", marginBottom: "18px" }}>
-          <div style={{ backgroundColor: "#1b365d", color: "#ffffff", padding: "9px 14px", fontWeight: "bold", fontSize: "13.5px" }}>
+        {/* সেকশন ৫: হোমপেজ ও লোগো ইমেজ স্লট ম্যানেজার */}
+        <div style={{ backgroundColor: "#ffffff", border: "1px solid #b8c2cc" }}>
+          <div
+            style={{
+              backgroundColor: "#0b2d52",
+              color: "#ffffff",
+              padding: "9px 14px",
+              fontWeight: "bold",
+              fontSize: "13.5px",
+            }}
+          >
             {lang === "en"
-              ? "Site, Homepage & VFS Global Image Slots (Unlimited Image Change)"
-              : "সাইট, হোমপেজ ও VFS Global ইমেজ স্লট (যতবার ইচ্ছা ছবি পরিবর্তন করুন)"}
+              ? `Homepage & Logo Image Slots (${IMAGE_SLOTS.length})`
+              : `হোমপেজ ও লোগো ইমেজ স্লট ম্যানেজার (${IMAGE_SLOTS.length})`}
           </div>
-          <div style={{ padding: "14px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "12px" }}>
-            {IMAGE_SLOTS.map((slot) => {
-              const currentImg = siteImages[slot.key];
-              const chosen = selectedSlotFiles[slot.key];
-              const isBelowLogoSlot = slot.key === "sub_logo";
+          <div
+            style={{
+              padding: "14px",
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+              gap: "12px",
+            }}
+          >
+            {IMAGE_SLOTS.map((imgSlot) => {
+              const currentImg = siteImages[imgSlot.key];
+              const chosenImgFile = selectedSlotFiles[imgSlot.key];
               return (
                 <div
-                  key={slot.key}
+                  key={imgSlot.key}
                   style={{
-                    border: isBelowLogoSlot ? "2px solid #005ea5" : "1px solid #cbd5e1",
+                    border: "1px solid #cbd5e1",
+                    backgroundColor: "#f8fafc",
                     padding: "10px",
-                    backgroundColor: isBelowLogoSlot ? "#f0f9ff" : "#f8fafc",
+                    display: "flex",
+                    flexDirection: "column",
+                    justifyContent: "space-between",
+                    gap: "8px",
                   }}
                 >
-                  <div style={{ fontWeight: "bold", fontSize: "12px", marginBottom: "4px", color: "#0b2d52" }}>
-                    {slot.label}
-                  </div>
-                  <div style={{ fontSize: "10.5px", color: "#475569", fontFamily: "monospace", marginBottom: "6px" }}>
-                    Slot Key: {slot.key}
-                  </div>
-                  {currentImg && (
-                    <img
-                      src={currentImg}
-                      alt={slot.label}
-                      style={{
-                        width: "100%",
-                        height: isBelowLogoSlot ? "84px" : "110px",
-                        objectFit: isBelowLogoSlot ? "contain" : "cover",
-                        backgroundColor: "#ffffff",
-                        border: "1px solid #94a3b8",
-                        marginBottom: "6px",
-                        padding: isBelowLogoSlot ? "4px" : "0",
-                      }}
-                    />
-                  )}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => {
-                      const picked = e.target.files?.[0] || null;
-                      setSelectedSlotFiles((prev) => ({
-                        ...prev,
-                        [slot.key]: picked,
-                      }));
-                    }}
-                    style={{ fontSize: "11px", marginBottom: "6px", width: "100%" }}
-                  />
-                  {chosen && (
-                    <div style={{ fontSize: "11px", color: "#005ea5", fontWeight: "bold", marginBottom: "6px" }}>
-                      {lang === "en" ? `Selected: ${chosen.name}` : `সিলেক্ট হয়েছে: ${chosen.name}`}
+                  <div>
+                    <div style={{ fontWeight: "bold", fontSize: "12px", color: "#0b2d52" }}>
+                      {imgSlot.label}
                     </div>
-                  )}
+                    <div style={{ fontSize: "10.5px", color: "#64748b", fontFamily: "monospace", marginBottom: "6px" }}>
+                      {imgSlot.key}
+                    </div>
+
+                    {currentImg ? (
+                      <div style={{ marginBottom: "8px", textAlign: "center" }}>
+                        <img
+                          src={currentImg}
+                          alt={imgSlot.label}
+                          style={{
+                            width: "100%",
+                            height: "110px",
+                            objectFit: "contain",
+                            backgroundColor: "#ffffff",
+                            border: "1px solid #cbd5e1",
+                            padding: "4px",
+                          }}
+                        />
+                      </div>
+                    ) : (
+                      <div
+                        style={{
+                          height: "80px",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          backgroundColor: "#ffffff",
+                          border: "1px dashed #94a3b8",
+                          color: "#64748b",
+                          fontSize: "11px",
+                          marginBottom: "8px",
+                        }}
+                      >
+                        {lang === "en" ? "No image uploaded" : "কোনো ছবি দেওয়া হয়নি"}
+                      </div>
+                    )}
+
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) =>
+                        setSelectedSlotFiles((prev) => ({
+                          ...prev,
+                          [imgSlot.key]: e.target.files?.[0] || null,
+                        }))
+                      }
+                      style={{ fontSize: "11px", width: "100%" }}
+                    />
+                    {chosenImgFile && (
+                      <div style={{ fontSize: "11px", color: "#005ea5", fontWeight: "bold", marginTop: "3px" }}>
+                        {chosenImgFile.name}
+                      </div>
+                    )}
+                  </div>
+
                   <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
                     <button
                       type="button"
-                      onClick={() => handleSaveHomepageImage(slot.key)}
-                      disabled={savingSlotKey === slot.key || !chosen}
+                      onClick={() => handleSaveHomepageImage(imgSlot.key)}
+                      disabled={savingSlotKey === imgSlot.key}
                       style={{
-                        backgroundColor: !chosen ? "#94a3b8" : "#005ea5",
-                        color: "#fff",
+                        backgroundColor: "#137333",
+                        color: "#ffffff",
                         border: "none",
-                        padding: "4px 10px",
+                        padding: "5px 10px",
                         fontWeight: "bold",
-                        cursor: !chosen ? "not-allowed" : "pointer",
+                        cursor: "pointer",
                         fontSize: "11.5px",
                       }}
                     >
-                      {savingSlotKey === slot.key
+                      {savingSlotKey === imgSlot.key
                         ? lang === "en"
                           ? "Uploading..."
                           : "আপলোড হচ্ছে..."
-                        : currentImg
-                        ? lang === "en"
-                          ? "Change Image"
-                          : "ছবি পরিবর্তন করুন"
                         : lang === "en"
                         ? "Save Image"
                         : "ছবি সেভ করুন"}
@@ -2758,25 +2810,25 @@ export default function AdminControlPanel() {
                     {currentImg && (
                       <button
                         type="button"
-                        onClick={() => handleDeleteHomepageImage(slot.key)}
-                        disabled={deletingSlotKey === slot.key}
+                        onClick={() => handleDeleteHomepageImage(imgSlot.key)}
+                        disabled={deletingSlotKey === imgSlot.key}
                         style={{
                           backgroundColor: "#dc2626",
-                          color: "#fff",
+                          color: "#ffffff",
                           border: "none",
-                          padding: "4px 10px",
+                          padding: "5px 10px",
                           fontWeight: "bold",
                           cursor: "pointer",
                           fontSize: "11.5px",
                         }}
                       >
-                        {deletingSlotKey === slot.key
+                        {deletingSlotKey === imgSlot.key
                           ? lang === "en"
                             ? "Removing..."
                             : "মুছছে..."
                           : lang === "en"
                           ? "Remove"
-                          : "ছবি মুছুন"}
+                          : "মুছুন"}
                       </button>
                     )}
                   </div>
