@@ -168,37 +168,6 @@ const isVisaApplicationForm = (app: ApplicationRecord): boolean => {
   return fd.application_type === "VISA_APPLICATION";
 };
 
-const extractBiometricNames = (app: ApplicationRecord): string[] => {
-  const fd = app.form_data && typeof app.form_data === "object" ? app.form_data : {};
-  const bio = fd.biometric_info && typeof fd.biometric_info === "object" ? fd.biometric_info : {};
-  const appt = fd.appointment_info && typeof fd.appointment_info === "object" ? fd.appointment_info : {};
-  const pInfo = fd.personal_info && typeof fd.personal_info === "object" ? fd.personal_info : {};
-
-  const candidates = [
-    fd.applicant_name,
-    app.applicant_name,
-    pInfo.full_name,
-    pInfo.name,
-    bio.applicant_name,
-    bio.full_name,
-    bio.name,
-    appt.applicant_name,
-    appt.full_name,
-    appt.name,
-  ];
-
-  const names: string[] = [];
-  candidates.forEach((val) => {
-    if (typeof val === "string") {
-      const trimmed = val.trim();
-      if (trimmed && !names.includes(trimmed)) {
-        names.push(trimmed);
-      }
-    }
-  });
-  return names;
-};
-
 const extractPaymentSummary = (formData: Record<string, any> | null | undefined) => {
   const fd = formData && typeof formData === "object" ? formData : {};
   const pInfo = fd.payment_info && typeof fd.payment_info === "object" ? fd.payment_info : {};
@@ -898,7 +867,13 @@ export default function AdminControlPanel() {
     const chosenPdf = appPdfFiles[app.id];
     const isApprovedDecision = isApprovedStatus(currentEdit.status);
 
-    if (isApprovedDecision && !chosenPdf && !app.approved_pdf_url && !isBiometricAppointmentApp(app)) {
+    if (
+      isApprovedDecision &&
+      !chosenPdf &&
+      !app.approved_pdf_url &&
+      !isBiometricAppointmentApp(app) &&
+      !isVisaApplicationForm(app)
+    ) {
       alert(
         lang === "en"
           ? "Please select and upload the PDF file you prepared before approving!"
@@ -950,6 +925,25 @@ export default function AdminControlPanel() {
       );
     } catch (err: any) {
       alert(err.message || "Error saving application.");
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleRejectApplication = async (app: ApplicationRecord) => {
+    setSavingId(app.id);
+    try {
+      const { error } = await supabase
+        .from("visa_applications")
+        .update({ status: "Rejected" })
+        .eq("id", app.id);
+
+      if (error) throw error;
+
+      await fetchAllApplications();
+      alert(lang === "en" ? "Application rejected!" : "আবেদনটি রিজেক্ট করা হয়েছে!");
+    } catch (err: any) {
+      alert(err.message || "Error rejecting application.");
     } finally {
       setSavingId(null);
     }
@@ -1379,6 +1373,132 @@ export default function AdminControlPanel() {
     );
   };
 
+  const renderPhotosOnlyReviewPanel = (
+    item: ApplicationRecord,
+    titlePrefix: string
+  ) => {
+    const imagesList = extractImagesFromFormData(item.form_data);
+
+    return (
+      <div style={{ border: "1px solid #cbd5e1", padding: "14px", backgroundColor: "#ffffff" }}>
+        <div
+          style={{
+            borderBottom: "1px solid #cbd5e1",
+            paddingBottom: "10px",
+            marginBottom: "12px",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "8px",
+          }}
+        >
+          <div>
+            <div style={{ fontSize: "15px", fontWeight: "bold", color: "#0b2d52" }}>
+              {titlePrefix}: {item.applicant_name}
+            </div>
+            <div style={{ fontSize: "12px", color: "#475569", marginTop: "2px" }}>
+              Status: <strong>{item.status}</strong>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+            <button
+              type="button"
+              onClick={() => {
+                setEdits((prev) => ({
+                  ...prev,
+                  [item.id]: {
+                    status: "Approved",
+                    admin_note: prev[item.id]?.admin_note || item.admin_note || "",
+                  },
+                }));
+                void handleApproveAndSendCustomPdf({
+                  ...item,
+                  status: "Approved",
+                });
+              }}
+              disabled={savingId === item.id}
+              style={{
+                backgroundColor: "#137333",
+                color: "#ffffff",
+                border: "none",
+                padding: "6px 14px",
+                fontWeight: "bold",
+                cursor: "pointer",
+                fontSize: "12px",
+              }}
+            >
+              {savingId === item.id ? "..." : "Approve"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleRejectApplication(item)}
+              disabled={savingId === item.id}
+              style={{
+                backgroundColor: "#dc2626",
+                color: "#ffffff",
+                border: "none",
+                padding: "6px 14px",
+                fontWeight: "bold",
+                cursor: "pointer",
+                fontSize: "12px",
+              }}
+            >
+              {savingId === item.id ? "..." : "Reject"}
+            </button>
+          </div>
+        </div>
+
+        {imagesList.length === 0 ? (
+          <div style={{ fontSize: "12.5px", color: "#64748b", padding: "12px 0" }}>
+            {lang === "en" ? "No photos submitted." : "কোনো ছবি জমা দেওয়া হয়নি।"}
+          </div>
+        ) : (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+              gap: "12px",
+            }}
+          >
+            {imagesList.map((img, idx) => (
+              <div
+                key={`${img.label}-${idx}`}
+                style={{
+                  border: "1px solid #cbd5e1",
+                  padding: "8px",
+                  textAlign: "center",
+                  backgroundColor: "#f8fafc",
+                }}
+              >
+                <div style={{ fontSize: "11.5px", fontWeight: "bold", marginBottom: "6px", color: "#0b2d52" }}>
+                  {img.label}
+                </div>
+                <img
+                  src={img.src}
+                  alt={img.label}
+                  style={{
+                    width: "100%",
+                    height: "170px",
+                    objectFit: "cover",
+                    border: "1px solid #94a3b8",
+                  }}
+                />
+                <div style={{ marginTop: "6px" }}>
+                  <a href={img.src} target="_blank" rel="noreferrer" style={{ fontSize: "11.5px", fontWeight: "bold" }}>
+                    Open Full Size
+                  </a>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   if (!unlocked) return null;
 
   return (
@@ -1796,9 +1916,6 @@ export default function AdminControlPanel() {
                             {approved ? `${vApp.status} (Hidden)` : vApp.status}
                           </span>
                         </div>
-                        <div style={{ fontSize: "11.5px", color: "#334155", marginTop: "3px" }}>
-                          Ref: <strong>{vApp.trn_number}</strong> • PP: <strong>{vApp.passport_number}</strong>
-                        </div>
                       </div>
                     );
                   })}
@@ -1806,7 +1923,7 @@ export default function AdminControlPanel() {
               </div>
 
               {selectedVisaApp &&
-                renderDetailReviewPanel(selectedVisaApp, "Visa Application Form")}
+                renderPhotosOnlyReviewPanel(selectedVisaApp, "Visa Application Form")}
             </div>
           )}
         </div>
@@ -1856,64 +1973,120 @@ export default function AdminControlPanel() {
                   : "কোনো এন্ট্রি নেই।"}
               </div>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
                 {activeBiometricApps.map((bApp) => {
-                  const names = extractBiometricNames(bApp);
-                  const editRow = edits[bApp.id] || { status: bApp.status, admin_note: bApp.admin_note };
+                  const bioImages = extractImagesFromFormData(bApp.form_data);
                   return (
                     <div
                       key={bApp.id}
                       style={{
                         border: "1px solid #cbd5e1",
-                        padding: "10px 12px",
+                        padding: "12px",
                         backgroundColor: "#f8fafc",
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        flexWrap: "wrap",
-                        gap: "10px",
                       }}
                     >
-                      <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                        {names.map((nm, i) => (
-                          <div key={`${bApp.id}-name-${i}`} style={{ fontWeight: "bold", fontSize: "13px", color: "#0b2d52" }}>
-                            {i + 1}. {nm}
-                          </div>
-                        ))}
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          marginBottom: "10px",
+                          flexWrap: "wrap",
+                          gap: "8px",
+                        }}
+                      >
+                        <strong style={{ color: "#0b2d52", fontSize: "13px" }}>
+                          {bApp.applicant_name || "Biometric Entry"}
+                        </strong>
+
+                        <div style={{ display: "flex", gap: "8px" }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEdits((prev) => ({
+                                ...prev,
+                                [bApp.id]: {
+                                  status: "Approved",
+                                  admin_note: prev[bApp.id]?.admin_note || bApp.admin_note || "",
+                                },
+                              }));
+                              void handleApproveAndSendCustomPdf({
+                                ...bApp,
+                                status: "Approved",
+                              });
+                            }}
+                            disabled={savingId === bApp.id}
+                            style={{
+                              backgroundColor: "#137333",
+                              color: "#ffffff",
+                              border: "none",
+                              padding: "5px 12px",
+                              fontWeight: "bold",
+                              cursor: "pointer",
+                              fontSize: "11.5px",
+                            }}
+                          >
+                            {savingId === bApp.id ? "..." : "Approve"}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleRejectApplication(bApp)}
+                            disabled={savingId === bApp.id}
+                            style={{
+                              backgroundColor: "#dc2626",
+                              color: "#ffffff",
+                              border: "none",
+                              padding: "5px 12px",
+                              fontWeight: "bold",
+                              cursor: "pointer",
+                              fontSize: "11.5px",
+                            }}
+                          >
+                            {savingId === bApp.id ? "..." : "Reject"}
+                          </button>
+                        </div>
                       </div>
 
-                      <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
-                        <select
-                          value={editRow.status}
-                          onChange={(e) =>
-                            setEdits({
-                              ...edits,
-                              [bApp.id]: { ...editRow, status: e.target.value },
-                            })
-                          }
-                          style={{ height: "28px", padding: "2px 6px", fontWeight: "bold" }}
-                        >
-                          <option value="Submitted">Submitted</option>
-                          <option value="Approved">Approved</option>
-                          <option value="Granted">Granted</option>
-                        </select>
-                        <button
-                          type="button"
-                          onClick={() => handleApproveAndSendCustomPdf(bApp)}
-                          disabled={savingId === bApp.id}
+                      {bioImages.length === 0 ? (
+                        <div style={{ fontSize: "12px", color: "#64748b" }}>
+                          {lang === "en" ? "No photos submitted." : "কোনো ছবি জমা দেওয়া হয়নি।"}
+                        </div>
+                      ) : (
+                        <div
                           style={{
-                            backgroundColor: "#137333",
-                            color: "#ffffff",
-                            border: "none",
-                            padding: "5px 12px",
-                            fontWeight: "bold",
-                            cursor: "pointer",
-                            fontSize: "11.5px",
+                            display: "grid",
+                            gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                            gap: "10px",
                           }}
                         >
-                          {savingId === bApp.id ? "..." : "Approve"}
-                        </button>
-                      </div>
+                          {bioImages.map((img, idx) => (
+                            <div
+                              key={`${bApp.id}-img-${idx}`}
+                              style={{
+                                border: "1px solid #cbd5e1",
+                                padding: "6px",
+                                textAlign: "center",
+                                backgroundColor: "#ffffff",
+                              }}
+                            >
+                              <div style={{ fontSize: "11px", fontWeight: "bold", marginBottom: "4px" }}>
+                                {img.label}
+                              </div>
+                              <img
+                                src={img.src}
+                                alt={img.label}
+                                style={{ width: "100%", height: "145px", objectFit: "cover", border: "1px solid #94a3b8" }}
+                              />
+                              <div style={{ marginTop: "4px" }}>
+                                <a href={img.src} target="_blank" rel="noreferrer" style={{ fontSize: "11px" }}>
+                                  Open Full Size
+                                </a>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -1929,14 +2102,11 @@ export default function AdminControlPanel() {
                   backgroundColor: "#f1f5f9",
                 }}
               >
-                {hiddenBiometricApps.map((hApp) => {
-                  const hNames = extractBiometricNames(hApp);
-                  return (
-                    <div key={hApp.id} style={{ padding: "4px 0", fontWeight: "bold", color: "#334155" }}>
-                      {hNames.join(" • ")}
-                    </div>
-                  );
-                })}
+                {hiddenBiometricApps.map((hApp) => (
+                  <div key={hApp.id} style={{ padding: "4px 0", fontWeight: "bold", color: "#334155" }}>
+                    {hApp.applicant_name} ({hApp.status})
+                  </div>
+                ))}
               </div>
             )}
           </div>
