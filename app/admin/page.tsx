@@ -15,8 +15,8 @@ interface ApplicationRecord {
   country: string;
   status: string;
   admin_note: string;
-  approved_pdf_url?: string | null;
-  approved_pdf_name?: string | null;
+  approved_pdf_url?: string;
+  approved_pdf_name?: string;
   form_data: Record<string, any> | null;
   created_at: string;
 }
@@ -816,11 +816,7 @@ export default function AdminControlPanel() {
 
   const handleDeleteSinglePdf = async (id: string) => {
     if (!confirm(lang === "en" ? "Delete this PDF file?" : "এই PDF ফাইলটি ডিলিট করবেন?")) return;
-    const { error } = await supabase.from("document_links").delete().eq("id", id);
-    if (error) {
-      alert(error.message || "Error deleting PDF link.");
-      return;
-    }
+    await supabase.from("document_links").delete().eq("id", id);
     await fetchDocLinks();
   };
 
@@ -865,8 +861,8 @@ export default function AdminControlPanel() {
         .update({
           status: currentEdit.status,
           admin_note: currentEdit.admin_note,
-          approved_pdf_url: finalPdfUrl || null,
-          approved_pdf_name: finalPdfName || null,
+          approved_pdf_url: finalPdfUrl,
+          approved_pdf_name: finalPdfName,
         })
         .eq("id", app.id);
 
@@ -899,16 +895,6 @@ export default function AdminControlPanel() {
 
     setDeletingAppPdfId(app.id);
     try {
-      if (app.approved_pdf_url && app.approved_pdf_url.includes("/documents/")) {
-        const extractedPath = app.approved_pdf_url.split("/documents/")[1]?.split("?")[0];
-        if (extractedPath) {
-          await supabase.storage
-            .from("documents")
-            .remove([decodeURIComponent(extractedPath)])
-            .catch(() => null);
-        }
-      }
-
       const { error } = await supabase
         .from("visa_applications")
         .update({
@@ -2699,8 +2685,8 @@ export default function AdminControlPanel() {
           </div>
         </div>
 
-        {/* সেকশন ৫: হোমপেজ, লগইন পেজ ও VFS লোগো ইমেজ ম্যানেজার */}
-        <div style={{ backgroundColor: "#ffffff", border: "1px solid #b8c2cc", marginBottom: "18px" }}>
+        {/* সেকশন ৫: হোমপেজ ও লোগো ইমেজ স্লট ম্যানেজার */}
+        <div style={{ backgroundColor: "#ffffff", border: "1px solid #b8c2cc" }}>
           <div
             style={{
               backgroundColor: "#0b2d52",
@@ -2711,10 +2697,9 @@ export default function AdminControlPanel() {
             }}
           >
             {lang === "en"
-              ? `Site Logos & Homepage Images Manager (${IMAGE_SLOTS.length})`
-              : `সাইট লোগো ও হোমপেজ ইমেজ ম্যানেজার (${IMAGE_SLOTS.length})`}
+              ? `Homepage & Logo Image Slots (${IMAGE_SLOTS.length})`
+              : `হোমপেজ ও লোগো ইমেজ স্লট ম্যানেজার (${IMAGE_SLOTS.length})`}
           </div>
-
           <div
             style={{
               padding: "14px",
@@ -2724,16 +2709,15 @@ export default function AdminControlPanel() {
             }}
           >
             {IMAGE_SLOTS.map((imgSlot) => {
-              const currentImgUrl = siteImages[imgSlot.key];
-              const chosenFile = selectedSlotFiles[imgSlot.key];
-
+              const currentImg = siteImages[imgSlot.key];
+              const chosenImgFile = selectedSlotFiles[imgSlot.key];
               return (
                 <div
                   key={imgSlot.key}
                   style={{
                     border: "1px solid #cbd5e1",
-                    padding: "10px",
                     backgroundColor: "#f8fafc",
+                    padding: "10px",
                     display: "flex",
                     flexDirection: "column",
                     justifyContent: "space-between",
@@ -2744,37 +2728,43 @@ export default function AdminControlPanel() {
                     <div style={{ fontWeight: "bold", fontSize: "12px", color: "#0b2d52" }}>
                       {imgSlot.label}
                     </div>
-                    <div style={{ fontSize: "10.5px", color: "#64748b", fontFamily: "monospace", marginTop: "2px" }}>
+                    <div style={{ fontSize: "10.5px", color: "#64748b", fontFamily: "monospace", marginBottom: "6px" }}>
                       {imgSlot.key}
                     </div>
 
-                    <div
-                      style={{
-                        marginTop: "8px",
-                        height: "110px",
-                        border: "1px solid #cbd5e1",
-                        backgroundColor: "#ffffff",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        overflow: "hidden",
-                      }}
-                    >
-                      {currentImgUrl ? (
+                    {currentImg ? (
+                      <div style={{ marginBottom: "8px", textAlign: "center" }}>
                         <img
-                          src={currentImgUrl}
+                          src={currentImg}
                           alt={imgSlot.label}
-                          style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }}
+                          style={{
+                            width: "100%",
+                            height: "110px",
+                            objectFit: "contain",
+                            backgroundColor: "#ffffff",
+                            border: "1px solid #cbd5e1",
+                            padding: "4px",
+                          }}
                         />
-                      ) : (
-                        <span style={{ fontSize: "11px", color: "#94a3b8" }}>
-                          {lang === "en" ? "No image set" : "কোনো ছবি সেট করা নেই"}
-                        </span>
-                      )}
-                    </div>
-                  </div>
+                      </div>
+                    ) : (
+                      <div
+                        style={{
+                          height: "80px",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          backgroundColor: "#ffffff",
+                          border: "1px dashed #94a3b8",
+                          color: "#64748b",
+                          fontSize: "11px",
+                          marginBottom: "8px",
+                        }}
+                      >
+                        {lang === "en" ? "No image uploaded" : "কোনো ছবি দেওয়া হয়নি"}
+                      </div>
+                    )}
 
-                  <div>
                     <input
                       type="file"
                       accept="image/*"
@@ -2784,63 +2774,63 @@ export default function AdminControlPanel() {
                           [imgSlot.key]: e.target.files?.[0] || null,
                         }))
                       }
-                      style={{ fontSize: "11px", width: "100%", marginBottom: "6px" }}
+                      style={{ fontSize: "11px", width: "100%" }}
                     />
-                    {chosenFile && (
-                      <div style={{ fontSize: "10.5px", color: "#005ea5", fontWeight: "bold", marginBottom: "6px" }}>
-                        {chosenFile.name}
+                    {chosenImgFile && (
+                      <div style={{ fontSize: "11px", color: "#005ea5", fontWeight: "bold", marginTop: "3px" }}>
+                        {chosenImgFile.name}
                       </div>
                     )}
+                  </div>
 
-                    <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                  <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      onClick={() => handleSaveHomepageImage(imgSlot.key)}
+                      disabled={savingSlotKey === imgSlot.key}
+                      style={{
+                        backgroundColor: "#137333",
+                        color: "#ffffff",
+                        border: "none",
+                        padding: "5px 10px",
+                        fontWeight: "bold",
+                        cursor: "pointer",
+                        fontSize: "11.5px",
+                      }}
+                    >
+                      {savingSlotKey === imgSlot.key
+                        ? lang === "en"
+                          ? "Uploading..."
+                          : "আপলোড হচ্ছে..."
+                        : lang === "en"
+                        ? "Save Image"
+                        : "ছবি সেভ করুন"}
+                    </button>
+
+                    {currentImg && (
                       <button
                         type="button"
-                        onClick={() => handleSaveHomepageImage(imgSlot.key)}
-                        disabled={savingSlotKey === imgSlot.key}
+                        onClick={() => handleDeleteHomepageImage(imgSlot.key)}
+                        disabled={deletingSlotKey === imgSlot.key}
                         style={{
-                          backgroundColor: "#137333",
+                          backgroundColor: "#dc2626",
                           color: "#ffffff",
                           border: "none",
-                          padding: "4px 10px",
+                          padding: "5px 10px",
                           fontWeight: "bold",
                           cursor: "pointer",
                           fontSize: "11.5px",
                         }}
                       >
-                        {savingSlotKey === imgSlot.key
+                        {deletingSlotKey === imgSlot.key
                           ? lang === "en"
-                            ? "Uploading..."
-                            : "আপলোড হচ্ছে..."
+                            ? "Removing..."
+                            : "মুছছে..."
                           : lang === "en"
-                          ? "Save Image"
-                          : "ছবি সেভ করুন"}
+                          ? "Remove"
+                          : "মুছুন"}
                       </button>
-
-                      {currentImgUrl && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteHomepageImage(imgSlot.key)}
-                          disabled={deletingSlotKey === imgSlot.key}
-                          style={{
-                            backgroundColor: "#dc2626",
-                            color: "#ffffff",
-                            border: "none",
-                            padding: "4px 10px",
-                            fontWeight: "bold",
-                            cursor: "pointer",
-                            fontSize: "11.5px",
-                          }}
-                        >
-                          {deletingSlotKey === imgSlot.key
-                            ? lang === "en"
-                              ? "Removing..."
-                              : "মুছছে..."
-                            : lang === "en"
-                            ? "Remove"
-                            : "মুছুন"}
-                        </button>
-                      )}
-                    </div>
+                    )}
                   </div>
                 </div>
               );
