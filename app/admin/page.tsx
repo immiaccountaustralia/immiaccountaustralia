@@ -232,9 +232,10 @@ export default function AdminControlPanel() {
   const [appPdfFiles, setAppPdfFiles] = useState<Record<string, File | null>>({});
   const [selectedDocApp, setSelectedDocApp] = useState<ApplicationRecord | null>(null);
 
-  // কাস্টম কোড ও মাল্টি-PDF স্টেটস
+  // কাস্টম কোড, ডিরেক্ট URL ও মাল্টি-PDF স্টেটস
   const [customCode, setCustomCode] = useState("");
   const [docHolderName, setDocHolderName] = useState("");
+  const [directPdfUrl, setDirectPdfUrl] = useState("");
   const [uploadPdfFile, setUploadPdfFile] = useState<File | null>(null);
   const [uploadingPdf, setUploadingPdf] = useState(false);
 
@@ -683,26 +684,54 @@ export default function AdminControlPanel() {
   const handleAddPdfToCode = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanCode = customCode.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-    if (!cleanCode || !uploadPdfFile) return;
+    const rawUrl = directPdfUrl.trim();
+
+    if (!cleanCode) {
+      alert(lang === "en" ? "Please enter a document code." : "অনুগ্রহ করে একটি ডকুমেন্ট কোড দিন।");
+      return;
+    }
+    if (!uploadPdfFile && !rawUrl) {
+      alert(
+        lang === "en"
+          ? "Please select a PDF file or enter a direct PDF URL."
+          : "অনুগ্রহ করে একটি PDF ফাইল সিলেক্ট করুন অথবা সরাসরি PDF লিংক (URL) দিন।"
+      );
+      return;
+    }
 
     setUploadingPdf(true);
     setGeneratedLinkMsg(null);
     try {
-      const storagePath = `doc_${cleanCode}_${Date.now()}.pdf`;
-      const { error: uploadError } = await supabase.storage
-        .from("documents")
-        .upload(storagePath, uploadPdfFile, { contentType: "application/pdf", upsert: true });
+      let finalFileName = `${cleanCode}.pdf`;
+      let finalFileUrl = "";
 
-      if (uploadError) throw uploadError;
+      if (uploadPdfFile) {
+        const storagePath = `doc_${cleanCode}_${Date.now()}.pdf`;
+        const { error: uploadError } = await supabase.storage
+          .from("documents")
+          .upload(storagePath, uploadPdfFile, { contentType: "application/pdf", upsert: true });
 
-      const { data: urlData } = supabase.storage.from("documents").getPublicUrl(storagePath);
+        if (uploadError) throw uploadError;
+
+        const { data: urlData } = supabase.storage.from("documents").getPublicUrl(storagePath);
+        finalFileName = uploadPdfFile.name;
+        finalFileUrl = urlData.publicUrl;
+      } else if (rawUrl) {
+        const formattedUrl =
+          rawUrl.startsWith("http://") || rawUrl.startsWith("https://") || rawUrl.startsWith("/")
+            ? rawUrl
+            : `https://${rawUrl}`;
+        const urlTail = formattedUrl.split("/").pop()?.split("?")[0];
+        finalFileName = urlTail || `${cleanCode}.pdf`;
+        finalFileUrl = formattedUrl;
+      }
 
       const { error: dbError } = await supabase.from("document_links").insert([
         {
           doc_code: cleanCode,
           applicant_name: docHolderName.trim().toUpperCase() || "APPLICANT",
-          file_name: uploadPdfFile.name,
-          file_url: urlData.publicUrl,
+          file_name: finalFileName,
+          file_url: finalFileUrl,
         },
       ]);
 
@@ -711,14 +740,15 @@ export default function AdminControlPanel() {
       const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
       setGeneratedLinkMsg(`${origin}/doc/${cleanCode}`);
       setUploadPdfFile(null);
+      setDirectPdfUrl("");
       await fetchDocLinks();
       alert(
         lang === "en"
-          ? `PDF saved under code "${cleanCode}"!`
-          : `"${cleanCode}" কোডের অধীনে PDF সেভ হয়েছে!`
+          ? `Link created under code "${cleanCode}"!`
+          : `"${cleanCode}" কোডের অধীনে লিংক সফলভাবে তৈরি হয়েছে!`
       );
     } catch (err: any) {
-      alert(err.message || "Error uploading PDF.");
+      alert(err.message || "Error creating PDF link.");
     } finally {
       setUploadingPdf(false);
     }
@@ -1281,7 +1311,6 @@ export default function AdminControlPanel() {
                 alignItems: "start",
               }}
             >
-              {/* বাম দিক: VFS Global অ্যাপ্লিকেশন ফর্মের তালিকা */}
               <div style={{ border: "1px solid #cbd5e1", backgroundColor: "#f8fafc" }}>
                 <div
                   style={{
@@ -1340,7 +1369,6 @@ export default function AdminControlPanel() {
                 </div>
               </div>
 
-              {/* ডান দিক: সিলেক্ট করা VFS Global ফর্মের পেমেন্ট যাচাই, অ্যাপ্রুভাল ও PDF পাঠানোর কন্ট্রোল */}
               {selectedVfsApp &&
                 (() => {
                   const vfsEdit = edits[selectedVfsApp.id] || {
@@ -1447,13 +1475,12 @@ export default function AdminControlPanel() {
                             </label>
                             <input
                               type="file"
-                              accept="application/pdf"
+                              accept=".pdf,application/pdf"
                               onChange={(e) => {
                                 setAppPdfFiles({
                                   ...appPdfFiles,
                                   [selectedVfsApp.id]: e.target.files?.[0] || null,
                                 });
-                                e.target.value = "";
                               }}
                               style={{ fontSize: "11px", width: "100%" }}
                             />
@@ -1565,7 +1592,7 @@ export default function AdminControlPanel() {
           )}
         </div>
 
-        {/* ভিসা অ্যাপ্লিকেশন ফর্ম ইনবক্স: ব্যবহারকারীর সাবমিট করা ফর্ম, ঠিকানা, পেমেন্ট যাচাই, ছবি, অ্যাপ্রুভাল ও সদস্যের অ্যাকাউন্টে PDF পাঠানো */}
+        {/* ভিসা অ্যাপ্লিকেশন ফর্ম ইনবক্স */}
         <div style={{ backgroundColor: "#ffffff", border: "2px solid #0b2d52", marginBottom: "18px" }}>
           <div
             style={{
@@ -1604,7 +1631,6 @@ export default function AdminControlPanel() {
                 alignItems: "start",
               }}
             >
-              {/* বাম দিক: সাবমিটকৃত ভিসা ফর্মগুলোর তালিকা */}
               <div style={{ border: "1px solid #cbd5e1", backgroundColor: "#f8fafc" }}>
                 <div
                   style={{
@@ -1663,7 +1689,6 @@ export default function AdminControlPanel() {
                 </div>
               </div>
 
-              {/* ডান দিক: সিলেক্ট করা ভিসা ফর্মের নাম, ঠিকানা, পেমেন্ট যাচাই, ছবি, অ্যাপ্রুভাল ও সদস্যের অ্যাকাউন্টে PDF পাঠানো */}
               {selectedVisaApp &&
                 (() => {
                   const vEdit = edits[selectedVisaApp.id] || {
@@ -1694,7 +1719,6 @@ export default function AdminControlPanel() {
 
                       {renderPaymentVerificationBox(selectedVisaApp.form_data)}
 
-                      {/* নাম ও ঠিকানা হাইলাইট বক্স */}
                       <div
                         style={{
                           backgroundColor: "#f8fafc",
@@ -1723,7 +1747,6 @@ export default function AdminControlPanel() {
                         </div>
                       </div>
 
-                      {/* ছবি ও ডকুমেন্ট প্রিভিউ */}
                       <div style={{ border: "1px solid #cbd5e1", padding: "10px 12px", marginBottom: "12px" }}>
                         <div style={{ fontWeight: "bold", fontSize: "12.5px", color: "#0b2d52", marginBottom: "8px" }}>
                           {lang === "en" ? "Submitted Photos & Documents" : "জমা দেওয়া ছবি ও ডকুমেন্ট"}
@@ -1797,7 +1820,6 @@ export default function AdminControlPanel() {
                         </div>
                       </div>
 
-                      {/* অ্যাপ্রুভাল ও সদস্যের অ্যাকাউন্টে PDF পাঠানোর কন্ট্রোল */}
                       <div
                         style={{
                           backgroundColor: "#f0fdf4",
@@ -1853,13 +1875,12 @@ export default function AdminControlPanel() {
                             </label>
                             <input
                               type="file"
-                              accept="application/pdf"
+                              accept=".pdf,application/pdf"
                               onChange={(e) => {
                                 setAppPdfFiles({
                                   ...appPdfFiles,
                                   [selectedVisaApp.id]: e.target.files?.[0] || null,
                                 });
-                                e.target.value = "";
                               }}
                               style={{ fontSize: "11px", width: "100%" }}
                             />
@@ -2099,13 +2120,12 @@ export default function AdminControlPanel() {
                           <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
                             <input
                               type="file"
-                              accept="application/pdf"
+                              accept=".pdf,application/pdf"
                               onChange={(e) => {
                                 setAppPdfFiles((prev) => ({
                                   ...prev,
                                   [app.id]: e.target.files?.[0] || null,
                                 }));
-                                e.target.value = "";
                               }}
                               style={{ fontSize: "10.5px" }}
                             />
@@ -2304,12 +2324,12 @@ export default function AdminControlPanel() {
           </div>
         </div>
 
-        {/* সেকশন ৩: কাস্টম কোড দিয়ে শেয়ারযোগ্য PDF লিংক তৈরি ও ম্যানেজমেন্ট */}
+        {/* সেকশন ৩: কাস্টম কোড বা সরাসরি PDF URL দিয়ে শেয়ারযোগ্য PDF লিংক তৈরি ও ম্যানেজমেন্ট */}
         <div style={{ backgroundColor: "#ffffff", border: "1px solid #b8c2cc", marginBottom: "18px" }}>
           <div style={{ backgroundColor: "#1b365d", color: "#ffffff", padding: "9px 14px", fontWeight: "bold", fontSize: "13.5px" }}>
             {lang === "en"
               ? `Shareable PDF Document Codes (${docLinks.length})`
-              : `শেয়ারযোগ্য PDF ডকুমেন্ট কোড (${docLinks.length})`}
+              : `শেয়ারযোগ্য PDF ডকুমেন্ট কোড (${docLinks.length})`}
           </div>
           <div style={{ padding: "14px" }}>
             <form
@@ -2340,13 +2360,23 @@ export default function AdminControlPanel() {
                 style={{ height: "30px", padding: "2px 8px" }}
               />
               <input
+                type="text"
+                value={directPdfUrl}
+                onChange={(e) => setDirectPdfUrl(e.target.value)}
+                placeholder={
+                  lang === "en"
+                    ? "Direct PDF URL (https://...)"
+                    : "সরাসরি PDF লিংক (https://...)"
+                }
+                style={{ height: "30px", padding: "2px 8px" }}
+              />
+              <input
                 type="file"
-                accept="application/pdf"
+                accept=".pdf,application/pdf"
                 onChange={(e) => {
                   setUploadPdfFile(e.target.files?.[0] || null);
-                  e.target.value = "";
+                  setGeneratedLinkMsg(null);
                 }}
-                required
                 style={{ fontSize: "11px" }}
               />
               <button
@@ -2449,13 +2479,12 @@ export default function AdminControlPanel() {
                         <td style={{ padding: "8px", border: "1px solid #ccc" }}>
                           <input
                             type="file"
-                            accept="application/pdf"
+                            accept=".pdf,application/pdf"
                             onChange={(e) => {
                               setDocRowEdits((prev) => ({
                                 ...prev,
                                 [item.id]: { ...rowEdit, file: e.target.files?.[0] || null },
                               }));
-                              e.target.value = "";
                             }}
                             style={{ fontSize: "11px" }}
                           />
@@ -2639,7 +2668,7 @@ export default function AdminControlPanel() {
           </div>
         </div>
 
-        {/* সেকশন ৫: হোমপেজ, লগইন ও VFS Global ইমেজ স্লট ম্যানেজার (যতবার খুশি ছবি পরিবর্তন ও রিমুভ) */}
+        {/* সেকশন ৫: হোমপেজ, লগইন ও VFS Global ইমেজ স্লট ম্যানেজার */}
         <div style={{ backgroundColor: "#ffffff", border: "1px solid #b8c2cc", marginBottom: "18px" }}>
           <div style={{ backgroundColor: "#1b365d", color: "#ffffff", padding: "9px 14px", fontWeight: "bold", fontSize: "13.5px" }}>
             {lang === "en"
@@ -2690,7 +2719,6 @@ export default function AdminControlPanel() {
                         ...prev,
                         [slot.key]: picked,
                       }));
-                      e.target.value = "";
                     }}
                     style={{ fontSize: "11px", marginBottom: "6px", width: "100%" }}
                   />
