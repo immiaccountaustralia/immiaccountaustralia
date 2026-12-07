@@ -872,7 +872,8 @@ export default function AdminControlPanel() {
       !chosenPdf &&
       !app.approved_pdf_url &&
       !isBiometricAppointmentApp(app) &&
-      !isVisaApplicationForm(app)
+      !isVisaApplicationForm(app) &&
+      !isGeneralApplicationForm(app)
     ) {
       alert(
         lang === "en"
@@ -1025,353 +1026,6 @@ export default function AdminControlPanel() {
     linkFilterGroup === "ALL"
       ? HOMEPAGE_LINK_SLOTS
       : HOMEPAGE_LINK_SLOTS.filter((s) => s.group === linkFilterGroup);
-
-  const renderDataPairs = (obj: Record<string, any> | undefined | null) => {
-    if (!obj || typeof obj !== "object") {
-      return <div style={{ fontSize: "12px", color: "#64748b", marginTop: "6px" }}>No data available.</div>;
-    }
-
-    const flattenEntries = (input: Record<string, any>, prefix = ""): Array<[string, any]> => {
-      const entries: Array<[string, any]> = [];
-      Object.entries(input).forEach(([key, val]) => {
-        const label = prefix ? `${prefix} · ${key}` : key;
-        if (val && typeof val === "object" && !Array.isArray(val)) {
-          entries.push(...flattenEntries(val, label));
-        } else {
-          entries.push([label, val]);
-        }
-      });
-      return entries;
-    };
-
-    const pairs = flattenEntries(obj);
-
-    return (
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
-          gap: "8px 12px",
-          marginTop: "8px",
-        }}
-      >
-        {pairs.map(([key, val]) => (
-          <div
-            key={key}
-            style={{
-              backgroundColor: "#f8fafc",
-              border: "1px solid #e2e8f0",
-              padding: "6px 10px",
-              borderRadius: "3px",
-            }}
-          >
-            <div style={{ fontSize: "10.5px", color: "#64748b", fontWeight: "bold", textTransform: "uppercase" }}>
-              {key.replaceAll("_", " ")}
-            </div>
-            <div style={{ fontSize: "12px", color: "#0f172a", fontWeight: "bold", marginTop: "2px", wordBreak: "break-word" }}>
-              {val === null || val === undefined || val === "" ? "-" : String(val)}
-            </div>
-          </div>
-        ))}
-      </div>
-    );
-  };
-
-  const renderPaymentVerificationBox = (formData: Record<string, any> | null | undefined) => {
-    const payment = extractPaymentSummary(formData);
-    return (
-      <div
-        style={{
-          backgroundColor: "#fffbeb",
-          border: "1px solid #f59e0b",
-          padding: "10px 12px",
-          marginBottom: "12px",
-        }}
-      >
-        <div style={{ fontWeight: "bold", fontSize: "12.5px", color: "#92400e", marginBottom: "6px" }}>
-          {lang === "en"
-            ? "Payment Verification Details (Verify before Approval)"
-            : "পেমেন্ট যাচাইয়ের তথ্য (অ্যাপ্রুভ করার আগে মিলিয়ে নিন)"}
-        </div>
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
-            gap: "8px",
-            fontSize: "12px",
-          }}
-        >
-          <div>
-            <strong>{lang === "en" ? "Payment Method:" : "পেমেন্ট মাধ্যম:"}</strong>{" "}
-            <span>{payment.method}</span>
-          </div>
-          <div>
-            <strong>{lang === "en" ? "Payment Number:" : "পেমেন্ট নম্বর:"}</strong>{" "}
-            <span style={{ fontFamily: "monospace", fontWeight: "bold", color: "#0b2d52" }}>
-              {payment.paymentNumber}
-            </span>
-          </div>
-          <div>
-            <strong>{lang === "en" ? "Transaction / Ref ID:" : "Transaction / Ref ID:"}</strong>{" "}
-            <span style={{ fontFamily: "monospace", fontWeight: "bold", color: "#137333" }}>
-              {payment.transactionId}
-            </span>
-          </div>
-          <div>
-            <strong>{lang === "en" ? "Amount:" : "পরিমাণ:"}</strong> <span>{payment.amount}</span>
-          </div>
-        </div>
-      </div>
-    );
-  };
-
-  const renderDetailReviewPanel = (
-    item: ApplicationRecord,
-    titlePrefix: string
-  ) => {
-    const editRow = edits[item.id] || { status: item.status, admin_note: item.admin_note };
-    const chosenPdf = appPdfFiles[item.id];
-    const pInfo = item.form_data?.personal_info || {};
-    const imagesList = extractImagesFromFormData(item.form_data);
-
-    return (
-      <div style={{ border: "1px solid #cbd5e1", padding: "14px", backgroundColor: "#ffffff" }}>
-        <div style={{ borderBottom: "1px solid #cbd5e1", paddingBottom: "10px", marginBottom: "12px" }}>
-          <div style={{ fontSize: "15px", fontWeight: "bold", color: "#0b2d52" }}>
-            {titlePrefix}: {item.applicant_name} ({item.trn_number})
-          </div>
-          <div style={{ fontSize: "12px", color: "#334155", marginTop: "3px" }}>
-            <strong>Email:</strong> {item.email} • <strong>Passport:</strong> {item.passport_number} •{" "}
-            <strong>Status:</strong> {item.status}
-          </div>
-        </div>
-
-        {renderPaymentVerificationBox(item.form_data)}
-
-        <div
-          style={{
-            backgroundColor: "#f8fafc",
-            border: "1px solid #cbd5e1",
-            padding: "10px 12px",
-            marginBottom: "12px",
-          }}
-        >
-          <div style={{ fontWeight: "bold", fontSize: "12.5px", color: "#0b2d52", marginBottom: "6px" }}>
-            {lang === "en" ? "Applicant Name & Address" : "আবেদনকারীর নাম ও ঠিকানা"}
-          </div>
-          <div style={{ fontSize: "12px", lineHeight: 1.6 }}>
-            <div>
-              <strong>Full Name:</strong> {pInfo.full_name || item.applicant_name}
-            </div>
-            <div>
-              <strong>Phone:</strong> {pInfo.phone || item.form_data?.phone || "-"}
-            </div>
-            <div>
-              <strong>Present Address:</strong> {pInfo.present_address || item.form_data?.present_address || "-"}
-            </div>
-            <div>
-              <strong>Permanent Address:</strong> {pInfo.permanent_address || item.form_data?.permanent_address || "-"}
-            </div>
-          </div>
-        </div>
-
-        <div style={{ border: "1px solid #cbd5e1", padding: "10px 12px", marginBottom: "12px" }}>
-          <div style={{ fontWeight: "bold", fontSize: "12.5px", color: "#0b2d52", marginBottom: "8px" }}>
-            {lang === "en" ? "Submitted Photos" : "জমা দেওয়া ছবিগুলো"}
-          </div>
-          {imagesList.length === 0 ? (
-            <div style={{ fontSize: "12px", color: "#64748b" }}>
-              {lang === "en" ? "No photos submitted." : "কোনো ছবি জমা দেওয়া হয়নি।"}
-            </div>
-          ) : (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "10px" }}>
-              {imagesList.map((img, idx) => (
-                <div
-                  key={`${img.label}-${idx}`}
-                  style={{
-                    border: "1px solid #cbd5e1",
-                    padding: "6px",
-                    textAlign: "center",
-                    backgroundColor: "#f8fafc",
-                  }}
-                >
-                  <div style={{ fontSize: "11px", fontWeight: "bold", marginBottom: "4px" }}>{img.label}</div>
-                  <img
-                    src={img.src}
-                    alt={img.label}
-                    style={{ width: "100%", height: "145px", objectFit: "cover", border: "1px solid #94a3b8" }}
-                  />
-                  <a href={img.src} target="_blank" rel="noreferrer" style={{ fontSize: "11px" }}>
-                    Open Full Size
-                  </a>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div
-          style={{
-            backgroundColor: "#f0fdf4",
-            border: "1.5px solid #16a34a",
-            padding: "12px",
-            marginBottom: "12px",
-          }}
-        >
-          <div style={{ fontWeight: "bold", fontSize: "13px", color: "#14532d", marginBottom: "8px" }}>
-            {lang === "en"
-              ? "Approval & PDF Action (Approved items hide automatically)"
-              : "অ্যাপ্রুভাল ও PDF পাঠান (অ্যাপ্রুভ করলে এটি লুকিয়ে যাবে)"}
-          </div>
-
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
-              gap: "10px",
-              marginBottom: "8px",
-            }}
-          >
-            <div>
-              <label style={{ display: "block", fontSize: "11.5px", fontWeight: "bold", marginBottom: "3px" }}>
-                Status
-              </label>
-              <select
-                value={editRow.status}
-                onChange={(e) =>
-                  setEdits({
-                    ...edits,
-                    [item.id]: { ...editRow, status: e.target.value },
-                  })
-                }
-                style={{
-                  width: "100%",
-                  height: "30px",
-                  padding: "2px 6px",
-                  fontWeight: "bold",
-                  backgroundColor: "#ffffff",
-                }}
-              >
-                <option value="Submitted">Submitted</option>
-                <option value="Approved">Approved</option>
-                <option value="Granted">Granted (Approve)</option>
-                <option value="Refused">Refused</option>
-              </select>
-            </div>
-
-            <div>
-              <label style={{ display: "block", fontSize: "11.5px", fontWeight: "bold", marginBottom: "3px" }}>
-                {lang === "en" ? "Select PDF" : "PDF ফাইল সিলেক্ট করুন"}
-              </label>
-              <input
-                type="file"
-                accept=".pdf,application/pdf"
-                onChange={(e) => {
-                  setAppPdfFiles({
-                    ...appPdfFiles,
-                    [item.id]: e.target.files?.[0] || null,
-                  });
-                }}
-                style={{ fontSize: "11px", width: "100%" }}
-              />
-              {chosenPdf && (
-                <div style={{ fontSize: "11px", color: "#005ea5", fontWeight: "bold", marginTop: "2px" }}>
-                  Selected: {chosenPdf.name}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div style={{ marginBottom: "10px" }}>
-            <label style={{ display: "block", fontSize: "11.5px", fontWeight: "bold", marginBottom: "3px" }}>
-              {lang === "en" ? "Admin Note" : "অ্যাডমিন নোট"}
-            </label>
-            <input
-              type="text"
-              value={editRow.admin_note}
-              onChange={(e) =>
-                setEdits({
-                  ...edits,
-                  [item.id]: { ...editRow, admin_note: e.target.value },
-                })
-              }
-              placeholder={lang === "en" ? "Write note..." : "নোট লিখুন..."}
-              style={{ width: "100%", height: "28px", padding: "2px 8px", backgroundColor: "#ffffff" }}
-            />
-          </div>
-
-          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-            <button
-              type="button"
-              onClick={() => handleApproveAndSendCustomPdf(item)}
-              disabled={savingId === item.id}
-              style={{
-                backgroundColor: "#137333",
-                color: "#ffffff",
-                border: "none",
-                padding: "6px 14px",
-                fontWeight: "bold",
-                cursor: "pointer",
-                fontSize: "12px",
-              }}
-            >
-              {savingId === item.id
-                ? lang === "en"
-                  ? "Saving..."
-                  : "সেভ হচ্ছে..."
-                : lang === "en"
-                ? "Save & Approve"
-                : "সেভ ও অ্যাপ্রুভ"}
-            </button>
-
-            {item.approved_pdf_url && (
-              <a
-                href={item.approved_pdf_url}
-                target="_blank"
-                rel="noreferrer"
-                style={{
-                  backgroundColor: "#005ea5",
-                  color: "#ffffff",
-                  textDecoration: "none",
-                  padding: "6px 12px",
-                  fontWeight: "bold",
-                  fontSize: "11.5px",
-                }}
-              >
-                {`PDF: ${item.approved_pdf_name || "View PDF"}`}
-              </a>
-            )}
-
-            {item.approved_pdf_url && (
-              <button
-                type="button"
-                onClick={() => handleDeleteMemberPdf(item)}
-                disabled={deletingAppPdfId === item.id}
-                style={{
-                  backgroundColor: "#dc2626",
-                  color: "#ffffff",
-                  border: "none",
-                  padding: "6px 10px",
-                  fontWeight: "bold",
-                  cursor: "pointer",
-                  fontSize: "11.5px",
-                }}
-              >
-                {lang === "en" ? "Delete PDF" : "PDF ডিলিট"}
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div style={{ border: "1px solid #e2e8f0", padding: "8px 10px" }}>
-          <strong style={{ fontSize: "12px", color: "#0b2d52" }}>
-            {lang === "en" ? "Verification & All Form Details" : "যাচাইকরণের সকল তথ্য"}
-          </strong>
-          {renderDataPairs(item.form_data)}
-        </div>
-      </div>
-    );
-  };
 
   const renderPhotosOnlyReviewPanel = (
     item: ApplicationRecord,
@@ -1729,6 +1383,7 @@ export default function AdminControlPanel() {
           </div>
         </div>
 
+        {/* 1. Application Form — শুধু ছবি, Approve ও Reject */}
         <div style={{ backgroundColor: "#ffffff", border: "2px solid #0b2d52", marginBottom: "18px" }}>
           <div
             style={{
@@ -1815,9 +1470,6 @@ export default function AdminControlPanel() {
                             {approved ? `${gApp.status} (Hidden)` : gApp.status}
                           </span>
                         </div>
-                        <div style={{ fontSize: "11.5px", color: "#334155", marginTop: "3px" }}>
-                          Ref: <strong>{gApp.trn_number}</strong> • PP: <strong>{gApp.passport_number}</strong>
-                        </div>
                       </div>
                     );
                   })}
@@ -1825,11 +1477,12 @@ export default function AdminControlPanel() {
               </div>
 
               {selectedGeneralApp &&
-                renderDetailReviewPanel(selectedGeneralApp, "Application Form")}
+                renderPhotosOnlyReviewPanel(selectedGeneralApp, "Application Form")}
             </div>
           )}
         </div>
 
+        {/* 2. Visa Application Form — শুধু ছবি, Approve ও Reject */}
         <div style={{ backgroundColor: "#ffffff", border: "2px solid #1b365d", marginBottom: "18px" }}>
           <div
             style={{
@@ -1928,6 +1581,7 @@ export default function AdminControlPanel() {
           )}
         </div>
 
+        {/* 3. Biometric Fingerprint & Appointment Letter — শুধু ছবি, Approve ও Reject */}
         <div style={{ backgroundColor: "#ffffff", border: "2px solid #0b2d52", marginBottom: "18px" }}>
           <div
             style={{
@@ -1974,122 +1628,14 @@ export default function AdminControlPanel() {
               </div>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                {activeBiometricApps.map((bApp) => {
-                  const bioImages = extractImagesFromFormData(bApp.form_data);
-                  return (
-                    <div
-                      key={bApp.id}
-                      style={{
-                        border: "1px solid #cbd5e1",
-                        padding: "12px",
-                        backgroundColor: "#f8fafc",
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          marginBottom: "10px",
-                          flexWrap: "wrap",
-                          gap: "8px",
-                        }}
-                      >
-                        <strong style={{ color: "#0b2d52", fontSize: "13px" }}>
-                          {bApp.applicant_name || "Biometric Entry"}
-                        </strong>
-
-                        <div style={{ display: "flex", gap: "8px" }}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEdits((prev) => ({
-                                ...prev,
-                                [bApp.id]: {
-                                  status: "Approved",
-                                  admin_note: prev[bApp.id]?.admin_note || bApp.admin_note || "",
-                                },
-                              }));
-                              void handleApproveAndSendCustomPdf({
-                                ...bApp,
-                                status: "Approved",
-                              });
-                            }}
-                            disabled={savingId === bApp.id}
-                            style={{
-                              backgroundColor: "#137333",
-                              color: "#ffffff",
-                              border: "none",
-                              padding: "5px 12px",
-                              fontWeight: "bold",
-                              cursor: "pointer",
-                              fontSize: "11.5px",
-                            }}
-                          >
-                            {savingId === bApp.id ? "..." : "Approve"}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleRejectApplication(bApp)}
-                            disabled={savingId === bApp.id}
-                            style={{
-                              backgroundColor: "#dc2626",
-                              color: "#ffffff",
-                              border: "none",
-                              padding: "5px 12px",
-                              fontWeight: "bold",
-                              cursor: "pointer",
-                              fontSize: "11.5px",
-                            }}
-                          >
-                            {savingId === bApp.id ? "..." : "Reject"}
-                          </button>
-                        </div>
-                      </div>
-
-                      {bioImages.length === 0 ? (
-                        <div style={{ fontSize: "12px", color: "#64748b" }}>
-                          {lang === "en" ? "No photos submitted." : "কোনো ছবি জমা দেওয়া হয়নি।"}
-                        </div>
-                      ) : (
-                        <div
-                          style={{
-                            display: "grid",
-                            gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-                            gap: "10px",
-                          }}
-                        >
-                          {bioImages.map((img, idx) => (
-                            <div
-                              key={`${bApp.id}-img-${idx}`}
-                              style={{
-                                border: "1px solid #cbd5e1",
-                                padding: "6px",
-                                textAlign: "center",
-                                backgroundColor: "#ffffff",
-                              }}
-                            >
-                              <div style={{ fontSize: "11px", fontWeight: "bold", marginBottom: "4px" }}>
-                                {img.label}
-                              </div>
-                              <img
-                                src={img.src}
-                                alt={img.label}
-                                style={{ width: "100%", height: "145px", objectFit: "cover", border: "1px solid #94a3b8" }}
-                              />
-                              <div style={{ marginTop: "4px" }}>
-                                <a href={img.src} target="_blank" rel="noreferrer" style={{ fontSize: "11px" }}>
-                                  Open Full Size
-                                </a>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+                {activeBiometricApps.map((bApp) => (
+                  <React.Fragment key={bApp.id}>
+                    {renderPhotosOnlyReviewPanel(
+                      bApp,
+                      "Biometric Fingerprint & Appointment Letter"
+                    )}
+                  </React.Fragment>
+                ))}
               </div>
             )}
 
