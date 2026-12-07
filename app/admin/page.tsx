@@ -137,82 +137,35 @@ const HOMEPAGE_LINK_SLOTS = [
   { key: "legal_privacy", group: "Legal Footer", label: "Privacy" },
 ];
 
-const isApprovedStatus = (status?: string) => status === "Granted" || status === "Approved";
-
-const isBiometricAppointmentApp = (app: ApplicationRecord): boolean => {
+const isVfsGlobalApplication = (app: ApplicationRecord): boolean => {
   const fd = app.form_data && typeof app.form_data === "object" ? app.form_data : {};
-  const text = [
+  const combinedText = [
     app.visa_subclass,
+    app.country,
     fd.application_type,
-    fd.form_type,
-    fd.category,
-    fd.title,
+    fd.portal,
+    fd.provider,
+    fd.center_type,
+    fd.form_source,
   ]
     .filter(Boolean)
     .join(" ")
     .toLowerCase();
 
-  return (
-    text.includes("biometric") ||
-    text.includes("fingerprint") ||
-    text.includes("appointment") ||
-    Boolean(fd.biometric_info || fd.appointment_info)
-  );
-};
-
-const isGeneralApplicationForm = (app: ApplicationRecord): boolean => {
-  if (isBiometricAppointmentApp(app)) return false;
-  const fd = app.form_data && typeof app.form_data === "object" ? app.form_data : {};
-  if (fd.application_type === "VISA_APPLICATION") return false;
-  return (
-    fd.application_type === "APPLICATION_FORM" ||
-    String(fd.application_type || "").toLowerCase().includes("application") ||
-    !fd.application_type
-  );
-};
-
-const isVisaApplicationForm = (app: ApplicationRecord): boolean => {
-  if (isBiometricAppointmentApp(app)) return false;
-  const fd = app.form_data && typeof app.form_data === "object" ? app.form_data : {};
-  return fd.application_type === "VISA_APPLICATION";
-};
-
-const extractBiometricNames = (app: ApplicationRecord): string[] => {
-  const fd = app.form_data && typeof app.form_data === "object" ? app.form_data : {};
-  const bio = fd.biometric_info && typeof fd.biometric_info === "object" ? fd.biometric_info : {};
-  const appt = fd.appointment_info && typeof fd.appointment_info === "object" ? fd.appointment_info : {};
-  const pInfo = fd.personal_info && typeof fd.personal_info === "object" ? fd.personal_info : {};
-
-  const candidates = [
-    fd.applicant_name,
-    app.applicant_name,
-    pInfo.full_name,
-    pInfo.name,
-    bio.applicant_name,
-    bio.full_name,
-    bio.name,
-    appt.applicant_name,
-    appt.full_name,
-    appt.name,
-  ];
-
-  const names: string[] = [];
-  candidates.forEach((val) => {
-    if (typeof val === "string") {
-      const trimmed = val.trim();
-      if (trimmed && !names.includes(trimmed)) {
-        names.push(trimmed);
-      }
-    }
-  });
-  return names;
+  return combinedText.includes("vfs") || combinedText.includes("বিএসএফ গ্লোবাল");
 };
 
 const extractPaymentSummary = (formData: Record<string, any> | null | undefined) => {
   const fd = formData && typeof formData === "object" ? formData : {};
   const pInfo = fd.payment_info && typeof fd.payment_info === "object" ? fd.payment_info : {};
 
-  const method = pInfo.method || pInfo.payment_method || fd.payment_method || fd.method || "-";
+  const method =
+    pInfo.method ||
+    pInfo.payment_method ||
+    fd.payment_method ||
+    fd.method ||
+    "-";
+
   const paymentNumber =
     pInfo.payment_number ||
     pInfo.sender_number ||
@@ -222,6 +175,7 @@ const extractPaymentSummary = (formData: Record<string, any> | null | undefined)
     fd.sender_number ||
     fd.account_number ||
     "-";
+
   const transactionId =
     pInfo.transaction_id ||
     pInfo.trx_id ||
@@ -231,53 +185,14 @@ const extractPaymentSummary = (formData: Record<string, any> | null | undefined)
     fd.trx_id ||
     fd.reference_id ||
     "-";
-  const amount = pInfo.amount || fd.payment_amount || fd.amount || "-";
+
+  const amount =
+    pInfo.amount ||
+    fd.payment_amount ||
+    fd.amount ||
+    "-";
 
   return { method, paymentNumber, transactionId, amount };
-};
-
-const extractImagesFromFormData = (formData: Record<string, any> | null | undefined) => {
-  const fd = formData && typeof formData === "object" ? formData : {};
-  const docs = fd.documents && typeof fd.documents === "object" ? fd.documents : {};
-  const pInfo = fd.personal_info && typeof fd.personal_info === "object" ? fd.personal_info : {};
-
-  const list: Array<{ label: string; src: string }> = [];
-  const seen = new Set<string>();
-
-  const pushIfValid = (label: string, val: any) => {
-    if (typeof val === "string" && val.trim() && !seen.has(val.trim())) {
-      seen.add(val.trim());
-      list.push({ label, src: val.trim() });
-    }
-  };
-
-  pushIfValid("Applicant Photo", docs.photo_file || fd.applicant_photo || pInfo.photo_url);
-  pushIfValid("Supporting Document", docs.supporting_doc_file || fd.supporting_doc_url || fd.supporting_doc);
-  pushIfValid("Payment Proof", fd.payment_screenshot || fd.payment_proof || docs.payment_proof);
-
-  const scanObj = (obj: Record<string, any>, prefix = "") => {
-    Object.entries(obj).forEach(([k, v]) => {
-      const label = prefix ? `${prefix} · ${k}` : k;
-      if (typeof v === "string") {
-        const lower = k.toLowerCase();
-        if (
-          v.startsWith("data:image") ||
-          lower.includes("photo") ||
-          lower.includes("image") ||
-          lower.includes("img") ||
-          lower.includes("screenshot") ||
-          lower.includes("proof")
-        ) {
-          pushIfValid(label.replaceAll("_", " "), v);
-        }
-      } else if (v && typeof v === "object" && !Array.isArray(v)) {
-        scanObj(v, label);
-      }
-    });
-  };
-
-  scanObj(fd);
-  return list;
 };
 
 export default function AdminControlPanel() {
@@ -286,17 +201,8 @@ export default function AdminControlPanel() {
   const [unlocked, setUnlocked] = useState(false);
 
   const [applications, setApplications] = useState<ApplicationRecord[]>([]);
-
-  // Application Form states
-  const [selectedGeneralApp, setSelectedGeneralApp] = useState<ApplicationRecord | null>(null);
-  const [showHiddenGeneral, setShowHiddenGeneral] = useState(false);
-
-  // Visa Application Form states
   const [selectedVisaApp, setSelectedVisaApp] = useState<ApplicationRecord | null>(null);
-  const [showHiddenVisa, setShowHiddenVisa] = useState(false);
-
-  // Biometric Fingerprint & Appointment Letter hidden vault state
-  const [showHiddenBiometric, setShowHiddenBiometric] = useState(false);
+  const [selectedVfsApp, setSelectedVfsApp] = useState<ApplicationRecord | null>(null);
 
   const [docLinks, setDocLinks] = useState<DocumentLinkRecord[]>([]);
   const [accountRequests, setAccountRequests] = useState<AccountRequestRecord[]>([]);
@@ -325,6 +231,7 @@ export default function AdminControlPanel() {
 
   const [edits, setEdits] = useState<Record<string, { status: string; admin_note: string }>>({});
   const [appPdfFiles, setAppPdfFiles] = useState<Record<string, File | null>>({});
+  const [selectedDocApp, setSelectedDocApp] = useState<ApplicationRecord | null>(null);
 
   // কাস্টম কোড, ডিরেক্ট URL ও মাল্টি-PDF স্টেটস
   const [customCode, setCustomCode] = useState("");
@@ -402,17 +309,9 @@ export default function AdminControlPanel() {
       });
       setEdits(initialEdits);
 
-      const genList = data.filter((item: ApplicationRecord) => isGeneralApplicationForm(item));
-      if (genList.length > 0) {
-        setSelectedGeneralApp((prev) => {
-          if (!prev) return genList[0];
-          return genList.find((g: ApplicationRecord) => g.id === prev.id) || genList[0];
-        });
-      } else {
-        setSelectedGeneralApp(null);
-      }
-
-      const visaList = data.filter((item: ApplicationRecord) => isVisaApplicationForm(item));
+      const visaList = data.filter(
+        (item: ApplicationRecord) => item.form_data?.application_type === "VISA_APPLICATION"
+      );
       if (visaList.length > 0) {
         setSelectedVisaApp((prev) => {
           if (!prev) return visaList[0];
@@ -420,6 +319,16 @@ export default function AdminControlPanel() {
         });
       } else {
         setSelectedVisaApp(null);
+      }
+
+      const vfsList = data.filter((item: ApplicationRecord) => isVfsGlobalApplication(item));
+      if (vfsList.length > 0) {
+        setSelectedVfsApp((prev) => {
+          if (!prev) return vfsList[0];
+          return vfsList.find((v: ApplicationRecord) => v.id === prev.id) || vfsList[0];
+        });
+      } else {
+        setSelectedVfsApp(null);
       }
     }
     setLoading(false);
@@ -665,8 +574,15 @@ export default function AdminControlPanel() {
           .eq("email", app.email.trim().toLowerCase());
       }
 
-      if (selectedGeneralApp?.id === app.id) setSelectedGeneralApp(null);
-      if (selectedVisaApp?.id === app.id) setSelectedVisaApp(null);
+      if (selectedDocApp?.id === app.id) {
+        setSelectedDocApp(null);
+      }
+      if (selectedVisaApp?.id === app.id) {
+        setSelectedVisaApp(null);
+      }
+      if (selectedVfsApp?.id === app.id) {
+        setSelectedVfsApp(null);
+      }
 
       await Promise.all([fetchAllApplications(), fetchAccountRequests()]);
       alert(lang === "en" ? "Member account deleted!" : "সদস্যের অ্যাকাউন্ট ডিলিট করা হয়েছে!");
@@ -911,9 +827,9 @@ export default function AdminControlPanel() {
   const handleApproveAndSendCustomPdf = async (app: ApplicationRecord) => {
     const currentEdit = edits[app.id] || { status: app.status, admin_note: app.admin_note };
     const chosenPdf = appPdfFiles[app.id];
-    const isApprovedDecision = isApprovedStatus(currentEdit.status);
+    const isApprovedDecision = currentEdit.status === "Granted" || currentEdit.status === "Approved";
 
-    if (isApprovedDecision && !chosenPdf && !app.approved_pdf_url && !isBiometricAppointmentApp(app)) {
+    if (isApprovedDecision && !chosenPdf && !app.approved_pdf_url) {
       alert(
         lang === "en"
           ? "Please select and upload the PDF file you prepared before approving!"
@@ -960,11 +876,11 @@ export default function AdminControlPanel() {
       await fetchAllApplications();
       alert(
         lang === "en"
-          ? `Saved! Status is now "${currentEdit.status}".`
-          : `সেভ হয়েছে! স্ট্যাটাস এখন "${currentEdit.status}"।`
+          ? `Saved & Sent! Status "${currentEdit.status}" and PDF are now in ${app.email}'s account.`
+          : `সেভ ও সেন্ড সফল হয়েছে! "${currentEdit.status}" স্ট্যাটাস ও PDF ${app.email} অ্যাকাউন্টে পাঠানো হয়েছে।`
       );
     } catch (err: any) {
-      alert(err.message || "Error saving application.");
+      alert(err.message || "Error sending PDF.");
     } finally {
       setSavingId(null);
     }
@@ -1013,22 +929,11 @@ export default function AdminControlPanel() {
     }
   };
 
-  // ১. Application Form lists (active vs hidden after approval)
-  const allGeneralApps = applications.filter((app) => isGeneralApplicationForm(app));
-  const activeGeneralApps = allGeneralApps.filter((app) => !isApprovedStatus(app.status));
-  const hiddenGeneralApps = allGeneralApps.filter((app) => isApprovedStatus(app.status));
-  const visibleGeneralApps = showHiddenGeneral ? allGeneralApps : activeGeneralApps;
+  const visaApplicationsList = applications.filter(
+    (app) => app.form_data?.application_type === "VISA_APPLICATION"
+  );
 
-  // ২. Visa Application Form lists (active vs hidden after approval)
-  const allVisaApps = applications.filter((app) => isVisaApplicationForm(app));
-  const activeVisaApps = allVisaApps.filter((app) => !isApprovedStatus(app.status));
-  const hiddenVisaApps = allVisaApps.filter((app) => isApprovedStatus(app.status));
-  const visibleVisaApps = showHiddenVisa ? allVisaApps : activeVisaApps;
-
-  // ৩. Biometric Fingerprint & Appointment Letter lists (active vs hidden after approval)
-  const allBiometricApps = applications.filter((app) => isBiometricAppointmentApp(app));
-  const activeBiometricApps = allBiometricApps.filter((app) => !isApprovedStatus(app.status));
-  const hiddenBiometricApps = allBiometricApps.filter((app) => isApprovedStatus(app.status));
+  const vfsGlobalApplicationsList = applications.filter((app) => isVfsGlobalApplication(app));
 
   const filteredApplications = applications.filter((app) => {
     const matchesSearch =
@@ -1038,8 +943,9 @@ export default function AdminControlPanel() {
       app.email?.toLowerCase().includes(searchTerm.toLowerCase());
 
     if (!matchesSearch) return false;
-    if (filterStatus === "PENDING") return !isApprovedStatus(app.status) && app.status !== "Refused";
-    if (filterStatus === "APPROVED") return isApprovedStatus(app.status);
+    if (filterStatus === "PENDING")
+      return app.status !== "Granted" && app.status !== "Approved" && app.status !== "Refused";
+    if (filterStatus === "APPROVED") return app.status === "Granted" || app.status === "Approved";
     if (filterStatus === "REFUSED") return app.status === "Refused";
     return true;
   });
@@ -1144,254 +1050,6 @@ export default function AdminControlPanel() {
           <div>
             <strong>{lang === "en" ? "Amount:" : "পরিমাণ:"}</strong> <span>{payment.amount}</span>
           </div>
-        </div>
-      </div>
-    );
-  };
-
-  const renderDetailReviewPanel = (
-    item: ApplicationRecord,
-    titlePrefix: string
-  ) => {
-    const editRow = edits[item.id] || { status: item.status, admin_note: item.admin_note };
-    const chosenPdf = appPdfFiles[item.id];
-    const pInfo = item.form_data?.personal_info || {};
-    const imagesList = extractImagesFromFormData(item.form_data);
-
-    return (
-      <div style={{ border: "1px solid #cbd5e1", padding: "14px", backgroundColor: "#ffffff" }}>
-        <div style={{ borderBottom: "1px solid #cbd5e1", paddingBottom: "10px", marginBottom: "12px" }}>
-          <div style={{ fontSize: "15px", fontWeight: "bold", color: "#0b2d52" }}>
-            {titlePrefix}: {item.applicant_name} ({item.trn_number})
-          </div>
-          <div style={{ fontSize: "12px", color: "#334155", marginTop: "3px" }}>
-            <strong>Email:</strong> {item.email} • <strong>Passport:</strong> {item.passport_number} •{" "}
-            <strong>Status:</strong> {item.status}
-          </div>
-        </div>
-
-        {renderPaymentVerificationBox(item.form_data)}
-
-        <div
-          style={{
-            backgroundColor: "#f8fafc",
-            border: "1px solid #cbd5e1",
-            padding: "10px 12px",
-            marginBottom: "12px",
-          }}
-        >
-          <div style={{ fontWeight: "bold", fontSize: "12.5px", color: "#0b2d52", marginBottom: "6px" }}>
-            {lang === "en" ? "Applicant Name & Address" : "আবেদনকারীর নাম ও ঠিকানা"}
-          </div>
-          <div style={{ fontSize: "12px", lineHeight: 1.6 }}>
-            <div>
-              <strong>Full Name:</strong> {pInfo.full_name || item.applicant_name}
-            </div>
-            <div>
-              <strong>Phone:</strong> {pInfo.phone || item.form_data?.phone || "-"}
-            </div>
-            <div>
-              <strong>Present Address:</strong> {pInfo.present_address || item.form_data?.present_address || "-"}
-            </div>
-            <div>
-              <strong>Permanent Address:</strong> {pInfo.permanent_address || item.form_data?.permanent_address || "-"}
-            </div>
-          </div>
-        </div>
-
-        <div style={{ border: "1px solid #cbd5e1", padding: "10px 12px", marginBottom: "12px" }}>
-          <div style={{ fontWeight: "bold", fontSize: "12.5px", color: "#0b2d52", marginBottom: "8px" }}>
-            {lang === "en" ? "Submitted Photos" : "জমা দেওয়া ছবিগুলো"}
-          </div>
-          {imagesList.length === 0 ? (
-            <div style={{ fontSize: "12px", color: "#64748b" }}>
-              {lang === "en" ? "No photos submitted." : "কোনো ছবি জমা দেওয়া হয়নি।"}
-            </div>
-          ) : (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "10px" }}>
-              {imagesList.map((img, idx) => (
-                <div
-                  key={`${img.label}-${idx}`}
-                  style={{
-                    border: "1px solid #cbd5e1",
-                    padding: "6px",
-                    textAlign: "center",
-                    backgroundColor: "#f8fafc",
-                  }}
-                >
-                  <div style={{ fontSize: "11px", fontWeight: "bold", marginBottom: "4px" }}>{img.label}</div>
-                  <img
-                    src={img.src}
-                    alt={img.label}
-                    style={{ width: "100%", height: "145px", objectFit: "cover", border: "1px solid #94a3b8" }}
-                  />
-                  <a href={img.src} target="_blank" rel="noreferrer" style={{ fontSize: "11px" }}>
-                    Open Full Size
-                  </a>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div
-          style={{
-            backgroundColor: "#f0fdf4",
-            border: "1.5px solid #16a34a",
-            padding: "12px",
-            marginBottom: "12px",
-          }}
-        >
-          <div style={{ fontWeight: "bold", fontSize: "13px", color: "#14532d", marginBottom: "8px" }}>
-            {lang === "en"
-              ? "Approval & PDF Action (Approved items hide automatically)"
-              : "অ্যাপ্রুভাল ও PDF পাঠান (অ্যাপ্রুভ করলে এটি লুকিয়ে যাবে)"}
-          </div>
-
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
-              gap: "10px",
-              marginBottom: "8px",
-            }}
-          >
-            <div>
-              <label style={{ display: "block", fontSize: "11.5px", fontWeight: "bold", marginBottom: "3px" }}>
-                Status
-              </label>
-              <select
-                value={editRow.status}
-                onChange={(e) =>
-                  setEdits({
-                    ...edits,
-                    [item.id]: { ...editRow, status: e.target.value },
-                  })
-                }
-                style={{
-                  width: "100%",
-                  height: "30px",
-                  padding: "2px 6px",
-                  fontWeight: "bold",
-                  backgroundColor: "#ffffff",
-                }}
-              >
-                <option value="Submitted">Submitted</option>
-                <option value="Approved">Approved</option>
-                <option value="Granted">Granted (Approve)</option>
-                <option value="Refused">Refused</option>
-              </select>
-            </div>
-
-            <div>
-              <label style={{ display: "block", fontSize: "11.5px", fontWeight: "bold", marginBottom: "3px" }}>
-                {lang === "en" ? "Select PDF" : "PDF ফাইল সিলেক্ট করুন"}
-              </label>
-              <input
-                type="file"
-                accept=".pdf,application/pdf"
-                onChange={(e) => {
-                  setAppPdfFiles({
-                    ...appPdfFiles,
-                    [item.id]: e.target.files?.[0] || null,
-                  });
-                }}
-                style={{ fontSize: "11px", width: "100%" }}
-              />
-              {chosenPdf && (
-                <div style={{ fontSize: "11px", color: "#005ea5", fontWeight: "bold", marginTop: "2px" }}>
-                  Selected: {chosenPdf.name}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div style={{ marginBottom: "10px" }}>
-            <label style={{ display: "block", fontSize: "11.5px", fontWeight: "bold", marginBottom: "3px" }}>
-              {lang === "en" ? "Admin Note" : "অ্যাডমিন নোট"}
-            </label>
-            <input
-              type="text"
-              value={editRow.admin_note}
-              onChange={(e) =>
-                setEdits({
-                  ...edits,
-                  [item.id]: { ...editRow, admin_note: e.target.value },
-                })
-              }
-              placeholder={lang === "en" ? "Write note..." : "নোট লিখুন..."}
-              style={{ width: "100%", height: "28px", padding: "2px 8px", backgroundColor: "#ffffff" }}
-            />
-          </div>
-
-          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-            <button
-              type="button"
-              onClick={() => handleApproveAndSendCustomPdf(item)}
-              disabled={savingId === item.id}
-              style={{
-                backgroundColor: "#137333",
-                color: "#ffffff",
-                border: "none",
-                padding: "6px 14px",
-                fontWeight: "bold",
-                cursor: "pointer",
-                fontSize: "12px",
-              }}
-            >
-              {savingId === item.id
-                ? lang === "en"
-                  ? "Saving..."
-                  : "সেভ হচ্ছে..."
-                : lang === "en"
-                ? "Save & Approve"
-                : "সেভ ও অ্যাপ্রুভ"}
-            </button>
-
-            {item.approved_pdf_url && (
-              <a
-                href={item.approved_pdf_url}
-                target="_blank"
-                rel="noreferrer"
-                style={{
-                  backgroundColor: "#005ea5",
-                  color: "#ffffff",
-                  textDecoration: "none",
-                  padding: "6px 12px",
-                  fontWeight: "bold",
-                  fontSize: "11.5px",
-                }}
-              >
-                {`PDF: ${item.approved_pdf_name || "View PDF"}`}
-              </a>
-            )}
-
-            {item.approved_pdf_url && (
-              <button
-                type="button"
-                onClick={() => handleDeleteMemberPdf(item)}
-                disabled={deletingAppPdfId === item.id}
-                style={{
-                  backgroundColor: "#dc2626",
-                  color: "#ffffff",
-                  border: "none",
-                  padding: "6px 10px",
-                  fontWeight: "bold",
-                  cursor: "pointer",
-                  fontSize: "11.5px",
-                }}
-              >
-                {lang === "en" ? "Delete PDF" : "PDF ডিলিট"}
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div style={{ border: "1px solid #e2e8f0", padding: "8px 10px" }}>
-          <strong style={{ fontSize: "12px", color: "#0b2d52" }}>
-            {lang === "en" ? "Verification & All Form Details" : "যাচাইকরণের সকল তথ্য"}
-          </strong>
-          {renderDataPairs(item.form_data)}
         </div>
       </div>
     );
@@ -1628,7 +1286,343 @@ export default function AdminControlPanel() {
           </div>
         </div>
 
-        {/* ১. Application Form সেকশন */}
+        {/* VFS Global অ্যাপ্লিকেশন ফর্ম */}
+        <div style={{ backgroundColor: "#ffffff", border: "2px solid #1b365d", marginBottom: "18px" }}>
+          <div
+            style={{
+              backgroundColor: "#1b365d",
+              color: "#ffffff",
+              padding: "9px 14px",
+              fontWeight: "bold",
+              fontSize: "13.5px",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "8px",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              {siteImages["vfs_logo"] && (
+                <img
+                  src={siteImages["vfs_logo"]}
+                  alt="VFS Global"
+                  style={{
+                    height: "24px",
+                    width: "auto",
+                    objectFit: "contain",
+                    backgroundColor: "#ffffff",
+                    padding: "1px 5px",
+                    borderRadius: "2px",
+                  }}
+                />
+              )}
+              <span>
+                {lang === "en"
+                  ? `VFS Global Application Forms — Approval & Send PDF (${vfsGlobalApplicationsList.length})`
+                  : `VFS Global (বিএসএফ গ্লোবাল) অ্যাপ্লিকেশন ফর্ম — অ্যাপ্রুভাল ও PDF পাঠান (${vfsGlobalApplicationsList.length})`}
+              </span>
+            </div>
+          </div>
+
+          {vfsGlobalApplicationsList.length === 0 ? (
+            <div style={{ padding: "14px", fontSize: "12.5px", color: "#555" }}>
+              {lang === "en"
+                ? "No VFS Global application forms submitted yet."
+                : "এখনও কোনো VFS Global (বিএসএফ গ্লোবাল) অ্যাপ্লিকেশন ফর্ম সাবমিট হয়নি।"}
+            </div>
+          ) : (
+            <div
+              style={{
+                padding: "14px",
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))",
+                gap: "16px",
+                alignItems: "start",
+              }}
+            >
+              <div style={{ border: "1px solid #cbd5e1", backgroundColor: "#f8fafc" }}>
+                <div
+                  style={{
+                    backgroundColor: "#0b2d52",
+                    color: "#ffffff",
+                    padding: "7px 12px",
+                    fontWeight: "bold",
+                    fontSize: "12.5px",
+                  }}
+                >
+                  {lang === "en" ? "VFS Global Submitted Forms" : "সাবমিটকৃত VFS Global ফর্মসমূহ"}
+                </div>
+                <div style={{ maxHeight: "420px", overflowY: "auto" }}>
+                  {vfsGlobalApplicationsList.map((vfsItem) => {
+                    const isActive = selectedVfsApp?.id === vfsItem.id;
+                    const isApproved = vfsItem.status === "Granted" || vfsItem.status === "Approved";
+                    const vfsPay = extractPaymentSummary(vfsItem.form_data);
+                    return (
+                      <div
+                        key={vfsItem.id}
+                        onClick={() => setSelectedVfsApp(vfsItem)}
+                        style={{
+                          padding: "10px 12px",
+                          borderBottom: "1px solid #cbd5e1",
+                          cursor: "pointer",
+                          backgroundColor: isActive ? "#e0f2fe" : "#ffffff",
+                          borderLeft: isActive ? "4px solid #005ea5" : "4px solid transparent",
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "6px" }}>
+                          <strong style={{ color: "#0b2d52", fontSize: "13px" }}>{vfsItem.applicant_name}</strong>
+                          <span
+                            style={{
+                              fontSize: "10.5px",
+                              fontWeight: "bold",
+                              padding: "2px 7px",
+                              backgroundColor: isApproved ? "#dcfce7" : "#fef3c7",
+                              color: isApproved ? "#15803d" : "#92400e",
+                            }}
+                          >
+                            {vfsItem.status}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: "11.5px", color: "#334155", marginTop: "3px" }}>
+                          Ref: <strong>{vfsItem.trn_number}</strong> • PP: <strong>{vfsItem.passport_number}</strong>
+                        </div>
+                        <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px" }}>
+                          {vfsItem.visa_subclass} • {vfsItem.email}
+                        </div>
+                        <div style={{ fontSize: "11px", color: "#92400e", marginTop: "2px" }}>
+                          Pay No: <strong>{vfsPay.paymentNumber}</strong> • Trx: <strong>{vfsPay.transactionId}</strong>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {selectedVfsApp &&
+                (() => {
+                  const vfsEdit = edits[selectedVfsApp.id] || {
+                    status: selectedVfsApp.status,
+                    admin_note: selectedVfsApp.admin_note,
+                  };
+                  const vfsChosenPdf = appPdfFiles[selectedVfsApp.id];
+
+                  return (
+                    <div style={{ border: "1px solid #cbd5e1", padding: "14px", backgroundColor: "#ffffff" }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          borderBottom: "1px solid #cbd5e1",
+                          paddingBottom: "10px",
+                          marginBottom: "12px",
+                          gap: "10px",
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontSize: "15px", fontWeight: "bold", color: "#0b2d52" }}>
+                            {selectedVfsApp.applicant_name} ({selectedVfsApp.trn_number})
+                          </div>
+                          <div style={{ fontSize: "12px", color: "#334155", marginTop: "3px" }}>
+                            <strong>Email:</strong> {selectedVfsApp.email} • <strong>Passport:</strong>{" "}
+                            {selectedVfsApp.passport_number}
+                          </div>
+                          <div style={{ fontSize: "12px", color: "#005ea5", fontWeight: "bold", marginTop: "2px" }}>
+                            {selectedVfsApp.visa_subclass}{" "}
+                            {selectedVfsApp.country ? `• ${selectedVfsApp.country}` : ""}
+                          </div>
+                        </div>
+                        {siteImages["vfs_logo"] && (
+                          <img
+                            src={siteImages["vfs_logo"]}
+                            alt="VFS Global Logo"
+                            style={{
+                              height: "42px",
+                              width: "auto",
+                              objectFit: "contain",
+                              border: "1px solid #cbd5e1",
+                              padding: "3px",
+                            }}
+                          />
+                        )}
+                      </div>
+
+                      {renderPaymentVerificationBox(selectedVfsApp.form_data)}
+
+                      <div
+                        style={{
+                          backgroundColor: "#f0fdf4",
+                          border: "1.5px solid #16a34a",
+                          padding: "12px",
+                          marginBottom: "12px",
+                        }}
+                      >
+                        <div style={{ fontWeight: "bold", fontSize: "13px", color: "#14532d", marginBottom: "8px" }}>
+                          {lang === "en"
+                            ? "Approve VFS Global Application & Send PDF"
+                            : "VFS Global অ্যাপ্লিকেশন অ্যাপ্রুভ করুন ও PDF পাঠান"}
+                        </div>
+
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+                            gap: "10px",
+                            marginBottom: "8px",
+                          }}
+                        >
+                          <div>
+                            <label style={{ display: "block", fontSize: "11.5px", fontWeight: "bold", marginBottom: "3px" }}>
+                              {lang === "en" ? "Approval Status" : "অ্যাপ্রুভাল স্ট্যাটাস"}
+                            </label>
+                            <select
+                              value={vfsEdit.status}
+                              onChange={(e) =>
+                                setEdits({
+                                  ...edits,
+                                  [selectedVfsApp.id]: { ...vfsEdit, status: e.target.value },
+                                })
+                              }
+                              style={{
+                                width: "100%",
+                                height: "30px",
+                                padding: "2px 6px",
+                                fontWeight: "bold",
+                                backgroundColor: "#ffffff",
+                              }}
+                            >
+                              <option value="Submitted">Submitted</option>
+                              <option value="Approved">Approved</option>
+                              <option value="Granted">Granted (Approve)</option>
+                              <option value="Refused">Refused</option>
+                            </select>
+                          </div>
+
+                          <div>
+                            <label style={{ display: "block", fontSize: "11.5px", fontWeight: "bold", marginBottom: "3px" }}>
+                              {lang === "en" ? "Select PDF File" : "PDF ফাইল সিলেক্ট করুন"}
+                            </label>
+                            <input
+                              type="file"
+                              accept=".pdf,application/pdf"
+                              onChange={(e) => {
+                                setAppPdfFiles({
+                                  ...appPdfFiles,
+                                  [selectedVfsApp.id]: e.target.files?.[0] || null,
+                                });
+                              }}
+                              style={{ fontSize: "11px", width: "100%" }}
+                            />
+                            {vfsChosenPdf && (
+                              <div style={{ fontSize: "11px", color: "#005ea5", fontWeight: "bold", marginTop: "2px" }}>
+                                Selected: {vfsChosenPdf.name}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div style={{ marginBottom: "10px" }}>
+                          <label style={{ display: "block", fontSize: "11.5px", fontWeight: "bold", marginBottom: "3px" }}>
+                            {lang === "en" ? "Admin Note" : "অ্যাডমিন নোট"}
+                          </label>
+                          <input
+                            type="text"
+                            value={vfsEdit.admin_note}
+                            onChange={(e) =>
+                              setEdits({
+                                ...edits,
+                                [selectedVfsApp.id]: { ...vfsEdit, admin_note: e.target.value },
+                              })
+                            }
+                            placeholder={lang === "en" ? "Write note..." : "নোট লিখুন..."}
+                            style={{ width: "100%", height: "28px", padding: "2px 8px", backgroundColor: "#ffffff" }}
+                          />
+                        </div>
+
+                        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+                          <button
+                            type="button"
+                            onClick={() => handleApproveAndSendCustomPdf(selectedVfsApp)}
+                            disabled={savingId === selectedVfsApp.id}
+                            style={{
+                              backgroundColor: "#137333",
+                              color: "#ffffff",
+                              border: "none",
+                              padding: "6px 14px",
+                              fontWeight: "bold",
+                              cursor: "pointer",
+                              fontSize: "12px",
+                            }}
+                          >
+                            {savingId === selectedVfsApp.id
+                              ? lang === "en"
+                                ? "Saving & Sending..."
+                                : "সেভ ও সেন্ড হচ্ছে..."
+                              : lang === "en"
+                              ? "Approve & Send PDF"
+                              : "অ্যাপ্রুভ ও PDF পাঠান"}
+                          </button>
+
+                          {selectedVfsApp.approved_pdf_url && (
+                            <a
+                              href={selectedVfsApp.approved_pdf_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              style={{
+                                backgroundColor: "#005ea5",
+                                color: "#ffffff",
+                                textDecoration: "none",
+                                padding: "6px 12px",
+                                fontWeight: "bold",
+                                fontSize: "11.5px",
+                              }}
+                            >
+                              {`Sent PDF: ${selectedVfsApp.approved_pdf_name || "View PDF"}`}
+                            </a>
+                          )}
+
+                          {selectedVfsApp.approved_pdf_url && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteMemberPdf(selectedVfsApp)}
+                              disabled={deletingAppPdfId === selectedVfsApp.id}
+                              style={{
+                                backgroundColor: "#dc2626",
+                                color: "#ffffff",
+                                border: "none",
+                                padding: "6px 10px",
+                                fontWeight: "bold",
+                                cursor: "pointer",
+                                fontSize: "11.5px",
+                              }}
+                            >
+                              {deletingAppPdfId === selectedVfsApp.id
+                                ? lang === "en"
+                                  ? "Deleting PDF..."
+                                  : "PDF মুছছে..."
+                                : lang === "en"
+                                ? "Delete PDF"
+                                : "PDF ডিলিট"}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div style={{ border: "1px solid #e2e8f0", padding: "8px 10px" }}>
+                        <strong style={{ fontSize: "12px", color: "#0b2d52" }}>
+                          {lang === "en" ? "Submitted Form Data" : "সাবমিটকৃত ফর্মের তথ্য"}
+                        </strong>
+                        {renderDataPairs(selectedVfsApp.form_data)}
+                      </div>
+                    </div>
+                  );
+                })()}
+            </div>
+          )}
+        </div>
+
+        {/* ভিসা অ্যাপ্লিকেশন ফর্ম ইনবক্স */}
         <div style={{ backgroundColor: "#ffffff", border: "2px solid #0b2d52", marginBottom: "18px" }}>
           <div
             style={{
@@ -1645,34 +1639,17 @@ export default function AdminControlPanel() {
             }}
           >
             <span>
-              {`Application Form (${activeGeneralApps.length} Active • ${hiddenGeneralApps.length} Hidden/Approved)`}
+              {lang === "en"
+                ? `Submitted Visa Application Forms — Payment, Details, Photos, Approval & Member PDF (${visaApplicationsList.length})`
+                : `সাবমিটকৃত ভিসা অ্যাপ্লিকেশন ফর্ম — পেমেন্ট, তথ্য, ঠিকানা, ছবি, অ্যাপ্রুভাল ও সদস্যের অ্যাকাউন্টে PDF (${visaApplicationsList.length})`}
             </span>
-            {hiddenGeneralApps.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowHiddenGeneral((prev) => !prev)}
-                style={{
-                  backgroundColor: "#ffffff",
-                  color: "#0b2d52",
-                  border: "none",
-                  padding: "4px 10px",
-                  fontWeight: "bold",
-                  cursor: "pointer",
-                  fontSize: "11.5px",
-                }}
-              >
-                {showHiddenGeneral
-                  ? "লুকানো আবেদন লুকান"
-                  : `লুকানো আবেদন বের করুন (${hiddenGeneralApps.length})`}
-              </button>
-            )}
           </div>
 
-          {visibleGeneralApps.length === 0 ? (
+          {visaApplicationsList.length === 0 ? (
             <div style={{ padding: "14px", fontSize: "12.5px", color: "#555" }}>
-              {hiddenGeneralApps.length > 0
-                ? "সব Application Form অ্যাপ্রুভ হয়ে লুকিয়ে আছে। উপরে 'লুকানো আবেদন বের করুন' বাটনে ক্লিক করে দেখতে পারবেন।"
-                : "কোনো Application Form সাবমিট হয়নি।"}
+              {lang === "en"
+                ? "No Visa Application Forms have been submitted yet."
+                : "এখনও কোনো ভিসা অ্যাপ্লিকেশন ফর্ম সাবমিট হয়নি।"}
             </div>
           ) : (
             <div
@@ -1685,112 +1662,22 @@ export default function AdminControlPanel() {
               }}
             >
               <div style={{ border: "1px solid #cbd5e1", backgroundColor: "#f8fafc" }}>
-                <div style={{ maxHeight: "460px", overflowY: "auto" }}>
-                  {visibleGeneralApps.map((gApp) => {
-                    const isActive = selectedGeneralApp?.id === gApp.id;
-                    const approved = isApprovedStatus(gApp.status);
-                    return (
-                      <div
-                        key={gApp.id}
-                        onClick={() => setSelectedGeneralApp(gApp)}
-                        style={{
-                          padding: "10px 12px",
-                          borderBottom: "1px solid #cbd5e1",
-                          cursor: "pointer",
-                          backgroundColor: isActive ? "#e0f2fe" : "#ffffff",
-                          borderLeft: isActive ? "4px solid #005ea5" : "4px solid transparent",
-                        }}
-                      >
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "6px" }}>
-                          <strong style={{ color: "#0b2d52", fontSize: "13px" }}>{gApp.applicant_name}</strong>
-                          <span
-                            style={{
-                              fontSize: "10.5px",
-                              fontWeight: "bold",
-                              padding: "2px 7px",
-                              backgroundColor: approved ? "#dcfce7" : "#fef3c7",
-                              color: approved ? "#15803d" : "#92400e",
-                            }}
-                          >
-                            {approved ? `${gApp.status} (Hidden)` : gApp.status}
-                          </span>
-                        </div>
-                        <div style={{ fontSize: "11.5px", color: "#334155", marginTop: "3px" }}>
-                          Ref: <strong>{gApp.trn_number}</strong> • PP: <strong>{gApp.passport_number}</strong>
-                        </div>
-                      </div>
-                    );
-                  })}
+                <div
+                  style={{
+                    backgroundColor: "#1b365d",
+                    color: "#ffffff",
+                    padding: "7px 12px",
+                    fontWeight: "bold",
+                    fontSize: "12.5px",
+                  }}
+                >
+                  {lang === "en" ? "Submitted Visa Forms" : "সাবমিটকৃত ভিসা ফর্মসমূহ"}
                 </div>
-              </div>
-
-              {selectedGeneralApp &&
-                renderDetailReviewPanel(selectedGeneralApp, "Application Form")}
-            </div>
-          )}
-        </div>
-
-        {/* ২. Visa Application Form সেকশন */}
-        <div style={{ backgroundColor: "#ffffff", border: "2px solid #1b365d", marginBottom: "18px" }}>
-          <div
-            style={{
-              backgroundColor: "#1b365d",
-              color: "#ffffff",
-              padding: "9px 14px",
-              fontWeight: "bold",
-              fontSize: "13.5px",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: "8px",
-            }}
-          >
-            <span>
-              {`Visa Application Form (${activeVisaApps.length} Active • ${hiddenVisaApps.length} Hidden/Approved)`}
-            </span>
-            {hiddenVisaApps.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowHiddenVisa((prev) => !prev)}
-                style={{
-                  backgroundColor: "#ffffff",
-                  color: "#1b365d",
-                  border: "none",
-                  padding: "4px 10px",
-                  fontWeight: "bold",
-                  cursor: "pointer",
-                  fontSize: "11.5px",
-                }}
-              >
-                {showHiddenVisa
-                  ? "লুকানো ভিসা আবেদন লুকান"
-                  : `লুকানো ভিসা আবেদন বের করুন (${hiddenVisaApps.length})`}
-              </button>
-            )}
-          </div>
-
-          {visibleVisaApps.length === 0 ? (
-            <div style={{ padding: "14px", fontSize: "12.5px", color: "#555" }}>
-              {hiddenVisaApps.length > 0
-                ? "সব Visa Application Form অ্যাপ্রুভ হয়ে লুকিয়ে আছে। উপরে 'লুকানো ভিসা আবেদন বের করুন' বাটনে ক্লিক করে দেখতে পারবেন।"
-                : "কোনো Visa Application Form সাবমিট হয়নি।"}
-            </div>
-          ) : (
-            <div
-              style={{
-                padding: "14px",
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))",
-                gap: "16px",
-                alignItems: "start",
-              }}
-            >
-              <div style={{ border: "1px solid #cbd5e1", backgroundColor: "#f8fafc" }}>
-                <div style={{ maxHeight: "460px", overflowY: "auto" }}>
-                  {visibleVisaApps.map((vApp) => {
+                <div style={{ maxHeight: "520px", overflowY: "auto" }}>
+                  {visaApplicationsList.map((vApp) => {
                     const isActive = selectedVisaApp?.id === vApp.id;
-                    const approved = isApprovedStatus(vApp.status);
+                    const isApproved = vApp.status === "Granted" || vApp.status === "Approved";
+                    const vPay = extractPaymentSummary(vApp.form_data);
                     return (
                       <div
                         key={vApp.id}
@@ -1810,15 +1697,21 @@ export default function AdminControlPanel() {
                               fontSize: "10.5px",
                               fontWeight: "bold",
                               padding: "2px 7px",
-                              backgroundColor: approved ? "#dcfce7" : "#fef3c7",
-                              color: approved ? "#15803d" : "#92400e",
+                              backgroundColor: isApproved ? "#dcfce7" : "#fef3c7",
+                              color: isApproved ? "#15803d" : "#92400e",
                             }}
                           >
-                            {approved ? `${vApp.status} (Hidden)` : vApp.status}
+                            {vApp.status}
                           </span>
                         </div>
                         <div style={{ fontSize: "11.5px", color: "#334155", marginTop: "3px" }}>
                           Ref: <strong>{vApp.trn_number}</strong> • PP: <strong>{vApp.passport_number}</strong>
+                        </div>
+                        <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px" }}>
+                          Email: {vApp.email}
+                        </div>
+                        <div style={{ fontSize: "11px", color: "#92400e", marginTop: "2px" }}>
+                          Pay No: <strong>{vPay.paymentNumber}</strong> • Trx: <strong>{vPay.transactionId}</strong>
                         </div>
                       </div>
                     );
@@ -1827,141 +1720,306 @@ export default function AdminControlPanel() {
               </div>
 
               {selectedVisaApp &&
-                renderDetailReviewPanel(selectedVisaApp, "Visa Application Form")}
-            </div>
-          )}
-        </div>
+                (() => {
+                  const vEdit = edits[selectedVisaApp.id] || {
+                    status: selectedVisaApp.status,
+                    admin_note: selectedVisaApp.admin_note,
+                  };
+                  const vChosenPdf = appPdfFiles[selectedVisaApp.id];
+                  const pInfo = selectedVisaApp.form_data?.personal_info || {};
+                  const docsObj = selectedVisaApp.form_data?.documents || {};
+                  const photoSrc = docsObj.photo_file || selectedVisaApp.form_data?.applicant_photo || "";
+                  const supportSrc = docsObj.supporting_doc_file || selectedVisaApp.form_data?.supporting_doc_url || "";
+                  const paySrc = selectedVisaApp.form_data?.payment_screenshot || selectedVisaApp.form_data?.payment_proof || "";
 
-        {/* ৩. Biometric Fingerprint & Appointment Letter (শুধু পূরণকৃত নাম ধাপে ধাপে + অ্যাপ্রুভাল দিলে লুকানো) */}
-        <div style={{ backgroundColor: "#ffffff", border: "2px solid #0b2d52", marginBottom: "18px" }}>
-          <div
-            style={{
-              backgroundColor: "#0b2d52",
-              color: "#ffffff",
-              padding: "9px 14px",
-              fontWeight: "bold",
-              fontSize: "13.5px",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: "8px",
-            }}
-          >
-            <span>Biometric Fingerprint &amp; Appointment Letter</span>
-            {hiddenBiometricApps.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowHiddenBiometric((prev) => !prev)}
-                style={{
-                  backgroundColor: "#ffffff",
-                  color: "#0b2d52",
-                  border: "none",
-                  padding: "3px 9px",
-                  fontWeight: "bold",
-                  cursor: "pointer",
-                  fontSize: "11px",
-                }}
-              >
-                {showHiddenBiometric
-                  ? "লুকানো তালিকা লুকান"
-                  : `লুকানো তালিকা (${hiddenBiometricApps.length})`}
-              </button>
-            )}
-          </div>
-
-          <div style={{ padding: "14px" }}>
-            {activeBiometricApps.length === 0 ? (
-              <div style={{ fontSize: "12.5px", color: "#555" }}>
-                {hiddenBiometricApps.length > 0
-                  ? "অ্যাপ্রুভকৃত এন্ট্রিগুলো লুকানো আছে।"
-                  : "কোনো এন্ট্রি নেই।"}
-              </div>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                {activeBiometricApps.map((bApp) => {
-                  const names = extractBiometricNames(bApp);
-                  const editRow = edits[bApp.id] || { status: bApp.status, admin_note: bApp.admin_note };
                   return (
-                    <div
-                      key={bApp.id}
-                      style={{
-                        border: "1px solid #cbd5e1",
-                        padding: "10px 12px",
-                        backgroundColor: "#f8fafc",
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        flexWrap: "wrap",
-                        gap: "10px",
-                      }}
-                    >
-                      <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                        {names.map((nm, i) => (
-                          <div key={`${bApp.id}-name-${i}`} style={{ fontWeight: "bold", fontSize: "13px", color: "#0b2d52" }}>
-                            {i + 1}. {nm}
-                          </div>
-                        ))}
+                    <div style={{ border: "1px solid #cbd5e1", padding: "14px", backgroundColor: "#ffffff" }}>
+                      <div style={{ borderBottom: "1px solid #cbd5e1", paddingBottom: "10px", marginBottom: "12px" }}>
+                        <div style={{ fontSize: "15px", fontWeight: "bold", color: "#0b2d52" }}>
+                          {selectedVisaApp.applicant_name} ({selectedVisaApp.trn_number})
+                        </div>
+                        <div style={{ fontSize: "12px", color: "#334155", marginTop: "3px" }}>
+                          <strong>Member Account Email:</strong> {selectedVisaApp.email} • <strong>Passport:</strong>{" "}
+                          {selectedVisaApp.passport_number}
+                        </div>
+                        <div style={{ fontSize: "12px", color: "#005ea5", fontWeight: "bold", marginTop: "2px" }}>
+                          {selectedVisaApp.visa_subclass}
+                        </div>
                       </div>
 
-                      <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
-                        <select
-                          value={editRow.status}
-                          onChange={(e) =>
-                            setEdits({
-                              ...edits,
-                              [bApp.id]: { ...editRow, status: e.target.value },
-                            })
-                          }
-                          style={{ height: "28px", padding: "2px 6px", fontWeight: "bold" }}
-                        >
-                          <option value="Submitted">Submitted</option>
-                          <option value="Approved">Approved</option>
-                          <option value="Granted">Granted</option>
-                        </select>
-                        <button
-                          type="button"
-                          onClick={() => handleApproveAndSendCustomPdf(bApp)}
-                          disabled={savingId === bApp.id}
+                      {renderPaymentVerificationBox(selectedVisaApp.form_data)}
+
+                      <div
+                        style={{
+                          backgroundColor: "#f8fafc",
+                          border: "1px solid #cbd5e1",
+                          padding: "10px 12px",
+                          marginBottom: "12px",
+                        }}
+                      >
+                        <div style={{ fontWeight: "bold", fontSize: "12.5px", color: "#0b2d52", marginBottom: "6px" }}>
+                          {lang === "en" ? "Applicant Name & Address" : "আবেদনকারীর নাম ও ঠিকানা"}
+                        </div>
+                        <div style={{ fontSize: "12px", lineHeight: 1.6 }}>
+                          <div>
+                            <strong>Full Name:</strong> {pInfo.full_name || selectedVisaApp.applicant_name}
+                          </div>
+                          <div>
+                            <strong>Phone:</strong> {pInfo.phone || selectedVisaApp.form_data?.phone || "-"}
+                          </div>
+                          <div>
+                            <strong>Present Address:</strong> {pInfo.present_address || "-"}
+                          </div>
+                          <div>
+                            <strong>Permanent Address:</strong>{" "}
+                            {pInfo.permanent_address || selectedVisaApp.form_data?.permanent_address || "-"}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ border: "1px solid #cbd5e1", padding: "10px 12px", marginBottom: "12px" }}>
+                        <div style={{ fontWeight: "bold", fontSize: "12.5px", color: "#0b2d52", marginBottom: "8px" }}>
+                          {lang === "en" ? "Submitted Photos & Documents" : "জমা দেওয়া ছবি ও ডকুমেন্ট"}
+                        </div>
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "10px" }}>
+                          {photoSrc && (
+                            <div
+                              style={{
+                                border: "1px solid #cbd5e1",
+                                padding: "6px",
+                                textAlign: "center",
+                                backgroundColor: "#f8fafc",
+                              }}
+                            >
+                              <div style={{ fontSize: "11px", fontWeight: "bold", marginBottom: "4px" }}>Applicant Photo</div>
+                              <img
+                                src={photoSrc}
+                                alt="Applicant Photo"
+                                style={{ width: "100%", height: "145px", objectFit: "cover", border: "1px solid #94a3b8" }}
+                              />
+                              <a href={photoSrc} target="_blank" rel="noreferrer" style={{ fontSize: "11px" }}>
+                                Open Full Size
+                              </a>
+                            </div>
+                          )}
+                          {supportSrc && String(supportSrc).startsWith("data:image") && (
+                            <div
+                              style={{
+                                border: "1px solid #cbd5e1",
+                                padding: "6px",
+                                textAlign: "center",
+                                backgroundColor: "#f8fafc",
+                              }}
+                            >
+                              <div style={{ fontSize: "11px", fontWeight: "bold", marginBottom: "4px" }}>
+                                Supporting Document
+                              </div>
+                              <img
+                                src={supportSrc}
+                                alt="Supporting Document"
+                                style={{ width: "100%", height: "145px", objectFit: "cover", border: "1px solid #94a3b8" }}
+                              />
+                              <a href={supportSrc} target="_blank" rel="noreferrer" style={{ fontSize: "11px" }}>
+                                Open Full Size
+                              </a>
+                            </div>
+                          )}
+                          {paySrc && String(paySrc).startsWith("data:image") && (
+                            <div
+                              style={{
+                                border: "1px solid #cbd5e1",
+                                padding: "6px",
+                                textAlign: "center",
+                                backgroundColor: "#f8fafc",
+                              }}
+                            >
+                              <div style={{ fontSize: "11px", fontWeight: "bold", marginBottom: "4px" }}>Payment Proof</div>
+                              <img
+                                src={paySrc}
+                                alt="Payment Proof"
+                                style={{ width: "100%", height: "145px", objectFit: "cover", border: "1px solid #94a3b8" }}
+                              />
+                              <a href={paySrc} target="_blank" rel="noreferrer" style={{ fontSize: "11px" }}>
+                                Open Full Size
+                              </a>
+                            </div>
+                          )}
+                          {!photoSrc && !supportSrc && !paySrc && (
+                            <div style={{ fontSize: "12px", color: "#64748b" }}>No photos uploaded with this form.</div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          backgroundColor: "#f0fdf4",
+                          border: "1.5px solid #16a34a",
+                          padding: "12px",
+                          marginBottom: "12px",
+                        }}
+                      >
+                        <div style={{ fontWeight: "bold", fontSize: "13px", color: "#14532d", marginBottom: "8px" }}>
+                          {lang === "en"
+                            ? "Approve Visa Application & Send PDF to Member Account"
+                            : "ভিসা অ্যাপ্লিকেশন অ্যাপ্রুভ করুন ও সদস্যের অ্যাকাউন্টে PDF পাঠান"}
+                        </div>
+
+                        <div
                           style={{
-                            backgroundColor: "#137333",
-                            color: "#ffffff",
-                            border: "none",
-                            padding: "5px 12px",
-                            fontWeight: "bold",
-                            cursor: "pointer",
-                            fontSize: "11.5px",
+                            display: "grid",
+                            gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+                            gap: "10px",
+                            marginBottom: "8px",
                           }}
                         >
-                          {savingId === bApp.id ? "..." : "Approve"}
-                        </button>
+                          <div>
+                            <label style={{ display: "block", fontSize: "11.5px", fontWeight: "bold", marginBottom: "3px" }}>
+                              Approval Status
+                            </label>
+                            <select
+                              value={vEdit.status}
+                              onChange={(e) =>
+                                setEdits({
+                                  ...edits,
+                                  [selectedVisaApp.id]: { ...vEdit, status: e.target.value },
+                                })
+                              }
+                              style={{
+                                width: "100%",
+                                height: "30px",
+                                padding: "2px 6px",
+                                fontWeight: "bold",
+                                backgroundColor: "#ffffff",
+                              }}
+                            >
+                              <option value="Submitted">Submitted</option>
+                              <option value="Approved">Approved</option>
+                              <option value="Granted">Granted (Approve)</option>
+                              <option value="Refused">Refused</option>
+                            </select>
+                          </div>
+
+                          <div>
+                            <label style={{ display: "block", fontSize: "11.5px", fontWeight: "bold", marginBottom: "3px" }}>
+                              {lang === "en" ? "Select PDF for Member" : "সদস্যের জন্য PDF সিলেক্ট করুন"}
+                            </label>
+                            <input
+                              type="file"
+                              accept=".pdf,application/pdf"
+                              onChange={(e) => {
+                                setAppPdfFiles({
+                                  ...appPdfFiles,
+                                  [selectedVisaApp.id]: e.target.files?.[0] || null,
+                                });
+                              }}
+                              style={{ fontSize: "11px", width: "100%" }}
+                            />
+                            {vChosenPdf && (
+                              <div style={{ fontSize: "11px", color: "#005ea5", fontWeight: "bold", marginTop: "2px" }}>
+                                Selected: {vChosenPdf.name}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div style={{ marginBottom: "10px" }}>
+                          <label style={{ display: "block", fontSize: "11.5px", fontWeight: "bold", marginBottom: "3px" }}>
+                            {lang === "en" ? "Admin Note / Message to Member" : "অ্যাডমিন নোট / সদস্যের জন্য বার্তা"}
+                          </label>
+                          <input
+                            type="text"
+                            value={vEdit.admin_note}
+                            onChange={(e) =>
+                              setEdits({
+                                ...edits,
+                                [selectedVisaApp.id]: { ...vEdit, admin_note: e.target.value },
+                              })
+                            }
+                            placeholder={lang === "en" ? "Write note for member..." : "সদস্যের জন্য নোট লিখুন..."}
+                            style={{ width: "100%", height: "28px", padding: "2px 8px", backgroundColor: "#ffffff" }}
+                          />
+                        </div>
+
+                        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+                          <button
+                            type="button"
+                            onClick={() => handleApproveAndSendCustomPdf(selectedVisaApp)}
+                            disabled={savingId === selectedVisaApp.id}
+                            style={{
+                              backgroundColor: "#137333",
+                              color: "#ffffff",
+                              border: "none",
+                              padding: "6px 14px",
+                              fontWeight: "bold",
+                              cursor: "pointer",
+                              fontSize: "12px",
+                            }}
+                          >
+                            {savingId === selectedVisaApp.id
+                              ? lang === "en"
+                                ? "Saving & Sending..."
+                                : "সেভ ও সেন্ড হচ্ছে..."
+                              : lang === "en"
+                              ? "Approve & Send PDF"
+                              : "অ্যাপ্রুভ ও PDF পাঠান"}
+                          </button>
+
+                          {selectedVisaApp.approved_pdf_url && (
+                            <a
+                              href={selectedVisaApp.approved_pdf_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              style={{
+                                backgroundColor: "#005ea5",
+                                color: "#ffffff",
+                                textDecoration: "none",
+                                padding: "6px 12px",
+                                fontWeight: "bold",
+                                fontSize: "11.5px",
+                              }}
+                            >
+                              {`Sent PDF: ${selectedVisaApp.approved_pdf_name || "View PDF"}`}
+                            </a>
+                          )}
+
+                          {selectedVisaApp.approved_pdf_url && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteMemberPdf(selectedVisaApp)}
+                              disabled={deletingAppPdfId === selectedVisaApp.id}
+                              style={{
+                                backgroundColor: "#dc2626",
+                                color: "#ffffff",
+                                border: "none",
+                                padding: "6px 10px",
+                                fontWeight: "bold",
+                                cursor: "pointer",
+                                fontSize: "11.5px",
+                              }}
+                            >
+                              {deletingAppPdfId === selectedVisaApp.id
+                                ? lang === "en"
+                                  ? "Deleting PDF..."
+                                  : "PDF মুছছে..."
+                                : lang === "en"
+                                ? "Delete PDF"
+                                : "PDF ডিলিট"}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div style={{ border: "1px solid #e2e8f0", padding: "8px 10px" }}>
+                        <strong style={{ fontSize: "12px", color: "#0b2d52" }}>
+                          {lang === "en" ? "All Submitted Form Data" : "সাবমিটকৃত ফর্মের সকল তথ্য"}
+                        </strong>
+                        {renderDataPairs(selectedVisaApp.form_data)}
                       </div>
                     </div>
                   );
-                })}
-              </div>
-            )}
-
-            {showHiddenBiometric && hiddenBiometricApps.length > 0 && (
-              <div
-                style={{
-                  marginTop: "12px",
-                  padding: "10px 12px",
-                  border: "1px dashed #94a3b8",
-                  backgroundColor: "#f1f5f9",
-                }}
-              >
-                {hiddenBiometricApps.map((hApp) => {
-                  const hNames = extractBiometricNames(hApp);
-                  return (
-                    <div key={hApp.id} style={{ padding: "4px 0", fontWeight: "bold", color: "#334155" }}>
-                      {hNames.join(" • ")}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+                })()}
+            </div>
+          )}
         </div>
 
         {/* সেকশন ১: সকল আবেদন ও সদস্য অ্যাকাউন্ট ম্যানেজমেন্ট */}
