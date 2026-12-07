@@ -5,8 +5,56 @@ import { useRouter } from "next/navigation";
 import { supabase } from "../lib/supabase";
 
 const ADMIN_EMAIL = "ahosanarafat311@gmail.com";
-// প্রয়োজন অনুযায়ী এখানে এক বা একাধিক অ্যাডমিন পাসওয়ার্ড রাখতে পারেন
+// প্রয়োজন অনুযায়ী এখানে এক বা একাধিক অ্যাডমিন পাসওয়ার্ড রাখতে পারেন
 const ADMIN_PASSWORDS = ["RoyalAdmin@2026", "Admin@123456"];
+
+interface PdfSearchRecord {
+  id?: string | number;
+  code?: string;
+  doc_code?: string;
+  document_code?: string;
+  holder_name?: string;
+  applicant_name?: string;
+  full_name?: string;
+  name?: string;
+  file_name?: string;
+  pdf_name?: string;
+  file_url?: string;
+  pdf_url?: string;
+  url?: string;
+  document_url?: string;
+}
+
+function extractDocCode(row: PdfSearchRecord, fallback: string): string {
+  return String(row.code || row.doc_code || row.document_code || fallback).trim();
+}
+
+function extractHolderName(row: PdfSearchRecord): string {
+  return String(
+    row.holder_name || row.applicant_name || row.full_name || row.name || "PDF Document"
+  ).trim();
+}
+
+function extractFileName(row: PdfSearchRecord, code: string): string {
+  const raw = String(row.file_name || row.pdf_name || "").trim();
+  if (raw) {
+    return raw.toLowerCase().endsWith(".pdf") ? raw : `${raw}.pdf`;
+  }
+  return `${code || "document"}.pdf`;
+}
+
+function extractPdfUrl(row: PdfSearchRecord): string {
+  return String(
+    row.file_url || row.pdf_url || row.url || row.document_url || ""
+  ).trim();
+}
+
+function formatClearPdfViewUrl(rawUrl: string): string {
+  const clean = (rawUrl || "").trim();
+  if (!clean) return "";
+  if (clean.includes("#")) return clean;
+  return `${clean}#view=FitH&toolbar=1&navpanes=0`;
+}
 
 export default function PortalLoginPage() {
   const router = useRouter();
@@ -21,6 +69,13 @@ export default function PortalLoginPage() {
   const [regEmail, setRegEmail] = useState("");
   const [regPassword, setRegPassword] = useState("");
   const [registering, setRegistering] = useState(false);
+
+  // PDF সার্চ, স্পষ্ট ভিউ ও মোবাইল ডাউনলোড স্টেট
+  const [pdfCodeInput, setPdfCodeInput] = useState("");
+  const [searchingPdf, setSearchingPdf] = useState(false);
+  const [pdfSearchError, setPdfSearchError] = useState("");
+  const [foundPdf, setFoundPdf] = useState<PdfSearchRecord | null>(null);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   useEffect(() => {
     fetchLoginLogoImage();
@@ -37,7 +92,7 @@ export default function PortalLoginPage() {
         setLoginLogoUrl(data.image_url);
       }
     } catch {
-      // লোগো না পাওয়া গেলে ডিফল্ট SVG লোগো দেখাবে
+      // লোগো না পাওয়া গেলে ডিফল্ট SVG লোগো দেখাবে
     }
   };
 
@@ -66,7 +121,7 @@ export default function PortalLoginPage() {
           router.refresh();
           return;
         } else {
-          // কোডের পাসওয়ার্ড না মিললে Supabase Auth দিয়ে শেষ চেষ্টা
+          // কোডের পাসওয়ার্ড না মিললে Supabase Auth দিয়ে শেষ চেষ্টা
           const { data, error } = await supabase.auth.signInWithPassword({
             email: cleanEmail,
             password: cleanPassword,
@@ -163,6 +218,98 @@ export default function PortalLoginPage() {
     setPassword("");
     setMessage(null);
   };
+
+  const handleSearchPdfByCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanCode = pdfCodeInput.trim();
+    setPdfSearchError("");
+    setFoundPdf(null);
+
+    if (!cleanCode) {
+      setPdfSearchError("অনুগ্রহ করে PDF ডকুমেন্ট কোড লিখুন।");
+      return;
+    }
+
+    setSearchingPdf(true);
+
+    try {
+      const { data: docRows, error: docErr } = await supabase
+        .from("document_links")
+        .select("*")
+        .or(`code.ilike.${cleanCode},doc_code.ilike.${cleanCode},document_code.ilike.${cleanCode}`)
+        .limit(1);
+
+      if (!docErr && docRows && docRows.length > 0) {
+        setFoundPdf(docRows[0]);
+        return;
+      }
+
+      const { data: visaRows, error: visaErr } = await supabase
+        .from("visa_applications")
+        .select("*")
+        .or(`code.ilike.${cleanCode},doc_code.ilike.${cleanCode},document_code.ilike.${cleanCode}`)
+        .limit(1);
+
+      if (!visaErr && visaRows && visaRows.length > 0) {
+        setFoundPdf(visaRows[0]);
+        return;
+      }
+
+      setPdfSearchError(`"${cleanCode}" কোডের কোনো PDF পাওয়া যায়নি।`);
+    } catch {
+      setPdfSearchError("PDF খুঁজতে সমস্যা হয়েছে। আবার চেষ্টা করুন।");
+    } finally {
+      setSearchingPdf(false);
+    }
+  };
+
+  const handleMobileDownloadPdf = async (rawUrl: string, fileName: string) => {
+    if (!rawUrl) return;
+    setDownloadingPdf(true);
+
+    try {
+      const res = await fetch(rawUrl, { mode: "cors" });
+      if (!res.ok) {
+        throw new Error("Download failed");
+      }
+
+      const blob = await res.blob();
+      const pdfBlob =
+        blob.type === "application/pdf"
+          ? blob
+          : new Blob([blob], { type: "application/pdf" });
+
+      const objectUrl = window.URL.createObjectURL(pdfBlob);
+      const a = document.createElement("a");
+      a.href = objectUrl;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+
+      setTimeout(() => {
+        window.URL.revokeObjectURL(objectUrl);
+      }, 2500);
+    } catch {
+      // সব মোবাইল ব্রাউজারে Blob ব্লক হলে সরাসরি লিংক/নতুন ট্যাবে ওপেন ও ডাউনলোডের ফলব্যাক
+      const fallbackLink = document.createElement("a");
+      fallbackLink.href = rawUrl;
+      fallbackLink.download = fileName;
+      fallbackLink.target = "_blank";
+      fallbackLink.rel = "noopener noreferrer";
+      document.body.appendChild(fallbackLink);
+      fallbackLink.click();
+      fallbackLink.remove();
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  const activeCode = foundPdf ? extractDocCode(foundPdf, pdfCodeInput.trim()) : "";
+  const activeHolder = foundPdf ? extractHolderName(foundPdf) : "";
+  const activeFileName = foundPdf ? extractFileName(foundPdf, activeCode) : "document.pdf";
+  const activeRawPdfUrl = foundPdf ? extractPdfUrl(foundPdf) : "";
+  const activeClearPdfUrl = formatClearPdfViewUrl(activeRawPdfUrl);
 
   return (
     <div
@@ -589,6 +736,173 @@ export default function PortalLoginPage() {
                       {registering ? "Submitting Request..." : "Submit Request"}
                     </button>
                   </form>
+                )}
+              </div>
+
+              {/* PDF Document Code Search, Clear View & Mobile Download Section */}
+              <div style={{ borderTop: "1px solid #e2e8f0", marginTop: "20px", paddingTop: "18px" }}>
+                <h2 style={{ fontSize: "17px", fontWeight: "bold", color: "#0b2d52", margin: "0 0 6px 0" }}>
+                  Search PDF Document by Code
+                </h2>
+                <p style={{ fontSize: "12.5px", color: "#334155", margin: "0 0 12px 0" }}>
+                  কোড দিয়ে সার্চ করলে PDF স্পষ্টভাবে দেখাবে, জুম করে দেখা যাবে এবং যেকোনো মোবাইল ফোন থেকে ডাউনলোড করা যাবে।
+                </p>
+
+                <form
+                  onSubmit={handleSearchPdfByCode}
+                  style={{ display: "flex", gap: "8px", flexWrap: "wrap", maxWidth: "520px" }}
+                >
+                  <input
+                    type="text"
+                    value={pdfCodeInput}
+                    onChange={(e) => setPdfCodeInput(e.target.value)}
+                    placeholder="Enter document code"
+                    style={{
+                      flex: "1 1 220px",
+                      height: "32px",
+                      padding: "2px 10px",
+                      border: "1px solid #0b2d52",
+                      backgroundColor: "#f8fafc",
+                      fontSize: "13px",
+                      color: "#0b2d52",
+                      borderRadius: "4px",
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    disabled={searchingPdf}
+                    style={{
+                      backgroundColor: "#0066b2",
+                      color: "#ffffff",
+                      border: "none",
+                      padding: "6px 16px",
+                      fontSize: "12.5px",
+                      fontWeight: "bold",
+                      cursor: "pointer",
+                      borderRadius: "4px",
+                    }}
+                  >
+                    {searchingPdf ? "Searching..." : "Search PDF"}
+                  </button>
+                </form>
+
+                {pdfSearchError && (
+                  <div
+                    style={{
+                      marginTop: "10px",
+                      padding: "8px 12px",
+                      fontSize: "12.5px",
+                      fontWeight: "bold",
+                      backgroundColor: "#fef2f2",
+                      color: "#b91c1c",
+                      border: "1px solid #fca5a5",
+                      maxWidth: "520px",
+                      borderRadius: "4px",
+                    }}
+                  >
+                    {pdfSearchError}
+                  </div>
+                )}
+
+                {foundPdf && (
+                  <div
+                    style={{
+                      marginTop: "14px",
+                      padding: "14px",
+                      backgroundColor: "#f8fafc",
+                      border: "1px solid #cbd5e1",
+                      maxWidth: "760px",
+                      borderRadius: "4px",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: "10px",
+                        marginBottom: "10px",
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: "14px", fontWeight: "bold", color: "#0b2d52" }}>
+                          {activeHolder} ({activeCode})
+                        </div>
+                        <div style={{ fontSize: "12px", color: "#334155", marginTop: "2px" }}>
+                          File: <strong>{activeFileName}</strong>
+                        </div>
+                      </div>
+
+                      {activeRawPdfUrl && (
+                        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                          <a
+                            href={activeClearPdfUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{
+                              backgroundColor: "#0b2d52",
+                              color: "#ffffff",
+                              textDecoration: "none",
+                              padding: "6px 12px",
+                              fontSize: "12px",
+                              fontWeight: "bold",
+                              borderRadius: "4px",
+                              display: "inline-block",
+                            }}
+                          >
+                            স্পষ্টভাবে ও জুম করে দেখুন
+                          </a>
+
+                          <button
+                            type="button"
+                            onClick={() => handleMobileDownloadPdf(activeRawPdfUrl, activeFileName)}
+                            disabled={downloadingPdf}
+                            style={{
+                              backgroundColor: "#137333",
+                              color: "#ffffff",
+                              border: "none",
+                              padding: "6px 14px",
+                              fontSize: "12px",
+                              fontWeight: "bold",
+                              cursor: "pointer",
+                              borderRadius: "4px",
+                            }}
+                          >
+                            {downloadingPdf ? "Downloading..." : "Download PDF"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {activeRawPdfUrl ? (
+                      <div
+                        style={{
+                          width: "100%",
+                          height: "480px",
+                          border: "1px solid #cbd5e1",
+                          backgroundColor: "#ffffff",
+                          overflow: "auto",
+                        }}
+                      >
+                        <iframe
+                          src={activeClearPdfUrl}
+                          title={`${activeCode} PDF Preview`}
+                          style={{
+                            width: "100%",
+                            height: "100%",
+                            border: "none",
+                            backgroundColor: "#ffffff",
+                          }}
+                          allow="fullscreen"
+                        />
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: "12.5px", color: "#b91c1c", fontWeight: "bold" }}>
+                        এই ডকুমেন্টের কোনো PDF লিংক পাওয়া যায়নি।
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
