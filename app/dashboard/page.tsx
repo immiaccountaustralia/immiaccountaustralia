@@ -255,13 +255,14 @@ const PAYMENT_CHANNELS: {
 const APPLICATION_FORM_FEE_AUD = "AUD $203.60";
 
 /**
- * Renders PDF pages directly onto HTML <canvas> elements across desktop & mobile
- * so mobile browsers don't show an "Open" card instead of the document.
+ * Renders crisp PDF pages directly onto HTML <canvas> elements across desktop & mobile
+ * with HiDPI scaling and zoom controls so text stays sharp and readable on all phones.
  */
 function InlinePdfCanvas({ fileUrl, title }: { fileUrl: string; title: string }) {
   const canvasHolderRef = useRef<HTMLDivElement | null>(null);
   const [rendering, setRendering] = useState(true);
   const [fallbackNeeded, setFallbackNeeded] = useState(false);
+  const [zoomScale, setZoomScale] = useState<number>(1.0);
 
   useEffect(() => {
     let cancelled = false;
@@ -278,29 +279,33 @@ function InlinePdfCanvas({ fileUrl, title }: { fileUrl: string; title: string })
 
         const loadingTask = pdfjsLib.getDocument({ url: fileUrl });
         const pdfDoc = await loadingTask.promise;
+        const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 3) : 2;
 
         for (let pageNumber = 1; pageNumber <= pdfDoc.numPages; pageNumber++) {
           if (cancelled) return;
           const page = await pdfDoc.getPage(pageNumber);
           const availableWidth = canvasHolderRef.current?.clientWidth || 340;
           const rawViewport = page.getViewport({ scale: 1 });
-          const scale = Math.min((availableWidth - 12) / rawViewport.width, 1.75);
-          const viewport = page.getViewport({ scale });
+          const fitScale = Math.max((availableWidth - 8) / rawViewport.width, 1.0);
+          const displayScale = fitScale * zoomScale;
+          const displayViewport = page.getViewport({ scale: displayScale });
+          const renderViewport = page.getViewport({ scale: displayScale * dpr });
 
           const canvas = document.createElement("canvas");
           const ctx = canvas.getContext("2d");
-          canvas.width = Math.floor(viewport.width);
-          canvas.height = Math.floor(viewport.height);
-          canvas.style.width = "100%";
+          canvas.width = Math.floor(renderViewport.width);
+          canvas.height = Math.floor(renderViewport.height);
+          canvas.style.width = `${Math.floor(displayViewport.width)}px`;
+          canvas.style.maxWidth = zoomScale <= 1 ? "100%" : "none";
           canvas.style.height = "auto";
           canvas.style.display = "block";
-          canvas.style.marginBottom = "12px";
+          canvas.style.margin = "0 auto 12px auto";
           canvas.style.border = "1px solid #cbd5e1";
           canvas.style.borderRadius = "4px";
           canvas.style.backgroundColor = "#ffffff";
 
           if (ctx) {
-            await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+            await page.render({ canvasContext: ctx, viewport: renderViewport, canvas }).promise;
             canvasHolderRef.current?.appendChild(canvas);
           }
         }
@@ -319,20 +324,89 @@ function InlinePdfCanvas({ fileUrl, title }: { fileUrl: string; title: string })
     return () => {
       cancelled = true;
     };
-  }, [fileUrl]);
+  }, [fileUrl, zoomScale]);
 
   return (
     <div
       style={{
         width: "100%",
-        maxHeight: "540px",
-        overflowY: "auto",
+        maxHeight: "560px",
+        overflow: "auto",
         backgroundColor: "#f1f5f9",
         padding: "10px",
         border: "1px solid #cbd5e1",
         borderRadius: "4px",
       }}
     >
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: "8px",
+          marginBottom: "10px",
+          backgroundColor: "#ffffff",
+          padding: "6px 10px",
+          borderRadius: "4px",
+          border: "1px solid #e2e8f0",
+        }}
+      >
+        <span style={{ fontSize: "12px", fontWeight: "bold", color: "#0b2d52" }}>
+          Zoom: {Math.round(zoomScale * 100)}%
+        </span>
+        <div style={{ display: "flex", gap: "6px" }}>
+          <button
+            type="button"
+            onClick={() => setZoomScale((z) => Math.max(0.75, Number((z - 0.25).toFixed(2))))}
+            style={{
+              backgroundColor: "#e2e8f0",
+              color: "#0b2d52",
+              border: "none",
+              padding: "4px 10px",
+              fontSize: "12px",
+              fontWeight: "bold",
+              borderRadius: "3px",
+              cursor: "pointer",
+            }}
+          >
+            -
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoomScale(1.0)}
+            style={{
+              backgroundColor: "#e2e8f0",
+              color: "#0b2d52",
+              border: "none",
+              padding: "4px 10px",
+              fontSize: "12px",
+              fontWeight: "bold",
+              borderRadius: "3px",
+              cursor: "pointer",
+            }}
+          >
+            Reset
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoomScale((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}
+            style={{
+              backgroundColor: "#0066b2",
+              color: "#ffffff",
+              border: "none",
+              padding: "4px 10px",
+              fontSize: "12px",
+              fontWeight: "bold",
+              borderRadius: "3px",
+              cursor: "pointer",
+            }}
+          >
+            +
+          </button>
+        </div>
+      </div>
+
       {rendering && (
         <div style={{ fontSize: "13px", color: "#0b2d52", fontWeight: "bold", padding: "8px 4px" }}>
           Loading {title} pages...
@@ -731,7 +805,6 @@ export default function DashboardPage() {
     return <div style={style}>{children}</div>;
   };
 
-  // Logo-sized slot positioned directly below the main logo so admin can upload any image
   const belowLogoImage = siteImages.sub_logo || siteImages.logo_below || "";
   const renderBelowLogoSlot = (heightPx = 50) => {
     if (!belowLogoImage) return null;
@@ -768,7 +841,6 @@ export default function DashboardPage() {
         (r.status === "Granted" || r.status === "Approved" || r.status === "Refused"))
   );
 
-  // Application Form submit
   const handleJobSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
@@ -859,7 +931,6 @@ export default function DashboardPage() {
     }
   };
 
-  // Visa Application Form submit
   const handleVisaFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
@@ -985,7 +1056,6 @@ export default function DashboardPage() {
     }
   };
 
-  // VFS Global Biometric Fingerprint & Appointment Letter submit
   const handleVfsBiometricSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
@@ -1583,7 +1653,7 @@ export default function DashboardPage() {
                     borderRadius: "4px",
                   }}
                 >
-                  • {opt}
+                  - {opt}
                 </button>
               ))}
             </div>
@@ -2050,10 +2120,10 @@ export default function DashboardPage() {
                   </div>
                 </div>
 
-                {/* 2. Passport Details */}
+                {/* 2. Passport & Travel Details */}
                 <div style={{ border: "1px solid #cbd5e1", padding: "14px", marginBottom: "16px", backgroundColor: "#fafbfc" }}>
                   <div style={{ fontWeight: "bold", fontSize: "13.5px", color: "#0b2d52", marginBottom: "10px", borderBottom: "1px solid #e2e8f0", paddingBottom: "6px" }}>
-                    2. Passport Details
+                    2. Passport &amp; Travel Details
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
                     <div>
@@ -2061,179 +2131,42 @@ export default function DashboardPage() {
                       <input type="text" required value={visaPassportNumber} onChange={(e) => setVisaPassportNumber(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                     </div>
                     <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Date of Issue *</label>
-                      <input type="text" required value={visaPassportIssueDate} onChange={(e) => setVisaPassportIssueDate(e.target.value)} placeholder="19 MAR 2024" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
+                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Passport Issue Date *</label>
+                      <input type="text" required value={visaPassportIssueDate} onChange={(e) => setVisaPassportIssueDate(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                     </div>
                     <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Date of Expiry *</label>
-                      <input type="text" required value={visaPassportExpiryDate} onChange={(e) => setVisaPassportExpiryDate(e.target.value)} placeholder="18 MAR 2029" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
+                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Passport Expiry Date *</label>
+                      <input type="text" required value={visaPassportExpiryDate} onChange={(e) => setVisaPassportExpiryDate(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                     </div>
                     <div>
                       <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Issuing Authority *</label>
                       <input type="text" required value={visaPassportAuthority} onChange={(e) => setVisaPassportAuthority(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                     </div>
-                    <div style={{ gridColumn: "1 / -1" }}>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Previous Passport Details</label>
-                      <input type="text" value={previousPassportDetails} onChange={(e) => setPreviousPassportDetails(e.target.value)} placeholder="Previous passport number & dates (if any)" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
+                    <div>
+                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Travel Purpose *</label>
+                      <input type="text" required value={travelPurpose} onChange={(e) => setTravelPurpose(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
+                    </div>
+                    <div>
+                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Departure Date *</label>
+                      <input type="text" required value={departureDate} onChange={(e) => setDepartureDate(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
                     </div>
                   </div>
                 </div>
 
-                {/* 3. Travel & Stay Details */}
-                <div style={{ border: "1px solid #cbd5e1", padding: "14px", marginBottom: "16px", backgroundColor: "#fafbfc" }}>
-                  <div style={{ fontWeight: "bold", fontSize: "13.5px", color: "#0b2d52", marginBottom: "10px", borderBottom: "1px solid #e2e8f0", paddingBottom: "6px" }}>
-                    3. Travel &amp; Stay Details
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Purpose of Travel *</label>
-                      <select value={travelPurpose} onChange={(e) => setTravelPurpose(e.target.value)} style={{ width: "100%", height: "32px", padding: "2px 8px", border: "1px solid #7f9db9" }}>
-                        <option value="WORK">WORK / SPONSORED EMPLOYMENT</option>
-                        <option value="STUDY">STUDY</option>
-                        <option value="TOURISM">TOURISM / VISIT</option>
-                        <option value="BUSINESS">BUSINESS</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Intended Departure Date *</label>
-                      <input type="text" required value={departureDate} onChange={(e) => setDepartureDate(e.target.value)} placeholder="15 JAN 2027" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Intended Return / Stay Duration *</label>
-                      <input type="text" required value={returnDate} onChange={(e) => setReturnDate(e.target.value)} placeholder="4 YEARS / 15 JAN 2031" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Expense Bearer *</label>
-                      <input type="text" required value={expenseBearer} onChange={(e) => setExpenseBearer(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
-                    </div>
-                    <div style={{ gridColumn: "1 / -1" }}>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Accommodation / Sponsor Address *</label>
-                      <input type="text" required value={accommodationDetails} onChange={(e) => setAccommodationDetails(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
-                    </div>
-                  </div>
-                </div>
-
-                {/* 4. Occupation & Financial Information */}
-                <div style={{ border: "1px solid #cbd5e1", padding: "14px", marginBottom: "16px", backgroundColor: "#fafbfc" }}>
-                  <div style={{ fontWeight: "bold", fontSize: "13.5px", color: "#0b2d52", marginBottom: "10px", borderBottom: "1px solid #e2e8f0", paddingBottom: "6px" }}>
-                    4. Occupation &amp; Financial Information
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Current Occupation *</label>
-                      <input type="text" required value={currentOccupation} onChange={(e) => setCurrentOccupation(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Employer / Institution Name *</label>
-                      <input type="text" required value={institutionName} onChange={(e) => setInstitutionName(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Institution Phone</label>
-                      <input type="text" value={institutionPhone} onChange={(e) => setInstitutionPhone(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9" }} />
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Income &amp; Savings Details *</label>
-                      <input type="text" required value={incomeAndSavings} onChange={(e) => setIncomeAndSavings(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
-                    </div>
-                    <div style={{ gridColumn: "1 / -1" }}>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Institution Address *</label>
-                      <input type="text" required value={institutionAddress} onChange={(e) => setInstitutionAddress(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
-                    </div>
-                  </div>
-                </div>
-
-                {/* 5. Family Information */}
-                <div style={{ border: "1px solid #cbd5e1", padding: "14px", marginBottom: "16px", backgroundColor: "#fafbfc" }}>
-                  <div style={{ fontWeight: "bold", fontSize: "13.5px", color: "#0b2d52", marginBottom: "10px", borderBottom: "1px solid #e2e8f0", paddingBottom: "6px" }}>
-                    5. Family Information
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Father&apos;s Full Name *</label>
-                      <input type="text" required value={visaFatherName} onChange={(e) => setVisaFatherName(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Father&apos;s Date of Birth</label>
-                      <input type="text" value={visaFatherDob} onChange={(e) => setVisaFatherDob(e.target.value)} placeholder="DD MMM YYYY" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Father&apos;s Nationality *</label>
-                      <input type="text" required value={visaFatherNationality} onChange={(e) => setVisaFatherNationality(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Mother&apos;s Full Name *</label>
-                      <input type="text" required value={visaMotherName} onChange={(e) => setVisaMotherName(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Mother&apos;s Date of Birth</label>
-                      <input type="text" value={visaMotherDob} onChange={(e) => setVisaMotherDob(e.target.value)} placeholder="DD MMM YYYY" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Mother&apos;s Nationality *</label>
-                      <input type="text" required value={visaMotherNationality} onChange={(e) => setVisaMotherNationality(e.target.value)} style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Spouse Details (If Married)</label>
-                      <input type="text" value={visaSpouseInfo} onChange={(e) => setVisaSpouseInfo(e.target.value)} placeholder="Full name, date of birth & nationality" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Relative Contact Details (Home or Destination)</label>
-                      <input type="text" value={relativeContactInfo} onChange={(e) => setRelativeContactInfo(e.target.value)} placeholder="Name, relationship & contact details" style={{ width: "100%", height: "30px", padding: "2px 8px", border: "1px solid #7f9db9", textTransform: "uppercase" }} />
-                    </div>
-                  </div>
-                </div>
-
-                {/* 6. Travel History & Security Questions */}
-                <div style={{ border: "1px solid #cbd5e1", padding: "14px", marginBottom: "16px", backgroundColor: "#fafbfc" }}>
-                  <div style={{ fontWeight: "bold", fontSize: "13.5px", color: "#0b2d52", marginBottom: "10px", borderBottom: "1px solid #e2e8f0", paddingBottom: "6px" }}>
-                    6. Travel History &amp; Security Questions (YES / NO)
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "12px" }}>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Visited Australia or Other Countries Before? *</label>
-                      <select value={visitedBefore} onChange={(e) => setVisitedBefore(e.target.value as "NO" | "YES")} style={{ width: "100%", height: "32px", padding: "2px 8px", border: "1px solid #7f9db9" }}>
-                        <option value="NO">NO</option>
-                        <option value="YES">YES</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Any Previous Visa Refusal or Cancellation? *</label>
-                      <select value={previousVisaRefused} onChange={(e) => setPreviousVisaRefused(e.target.value as "NO" | "YES")} style={{ width: "100%", height: "32px", padding: "2px 8px", border: "1px solid #7f9db9" }}>
-                        <option value="NO">NO</option>
-                        <option value="YES">YES</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Criminal Offence or Immigration Law Breach? *</label>
-                      <select value={criminalOrImmigrationIssue} onChange={(e) => setCriminalOrImmigrationIssue(e.target.value as "NO" | "YES")} style={{ width: "100%", height: "32px", padding: "2px 8px", border: "1px solid #7f9db9" }}>
-                        <option value="NO">NO</option>
-                        <option value="YES">YES</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "3px" }}>Communicable Disease or Serious Health Condition? *</label>
-                      <select value={communicableDiseaseFlag} onChange={(e) => setCommunicableDiseaseFlag(e.target.value as "NO" | "YES")} style={{ width: "100%", height: "32px", padding: "2px 8px", border: "1px solid #7f9db9" }}>
-                        <option value="NO">NO</option>
-                        <option value="YES">YES</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Digital Photo & Supporting Document Upload */}
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "12px", marginBottom: "16px" }}>
+                {/* 3. Documents */}
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: "12px", marginBottom: "16px" }}>
                   <div style={{ border: "1px solid #cbd5e1", padding: "10px" }}>
-                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "4px" }}>Digital Applicant Photo *</label>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "4px" }}>Applicant Photo *</label>
                     <input type="file" accept="image/*" required onChange={(e) => handleFileUpload(e, setVisaPhotoFile, setVisaPhotoFileName)} style={{ fontSize: "12px" }} />
                   </div>
                   <div style={{ border: "1px solid #cbd5e1", padding: "10px" }}>
-                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "4px" }}>Passport / Supporting Document *</label>
+                    <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", marginBottom: "4px" }}>Supporting Document *</label>
                     <input type="file" accept="image/*,.pdf" required onChange={(e) => handleFileUpload(e, setVisaDocFile, setVisaDocFileName)} style={{ fontSize: "12px" }} />
                   </div>
                 </div>
 
                 {renderPaymentBox(
-                  `Official Visa Application Fee Payment — ${activeVisa.feeAud} (Australian Dollar Required Before Submit)`,
+                  `Official Visa Application Fee — ${activeVisa.feeAud} Required Before Submit`,
                   visaPaymentMethod,
                   setVisaPaymentMethod,
                   visaTransactionId,
@@ -2245,7 +2178,7 @@ export default function DashboardPage() {
                   type="submit"
                   disabled={submitting}
                   style={{
-                    backgroundColor: "#0b2d52",
+                    backgroundColor: "#0284c7",
                     color: "#ffffff",
                     border: "none",
                     padding: "10px 24px",
@@ -2262,7 +2195,7 @@ export default function DashboardPage() {
         </main>
       )}
 
-      {/* ==================== VFS BIOMETRIC APPOINTMENT FORM VIEW ==================== */}
+      {/* ==================== VFS BIOMETRIC FORM VIEW ==================== */}
       {activeTab === "vfs" && (
         <main style={{ maxWidth: "1180px", margin: "20px auto", padding: "0 16px" }}>
           {notice && (
@@ -2292,11 +2225,9 @@ export default function DashboardPage() {
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
-                flexWrap: "wrap",
-                gap: "8px",
               }}
             >
-              <span>VFS Global Biometric Fingerprint &amp; Appointment Letter</span>
+              <span>VFS Global Biometric Fingerprint &amp; Appointment Form</span>
               <button
                 type="button"
                 onClick={() => setActiveTab("home")}
@@ -2502,15 +2433,39 @@ export default function DashboardPage() {
                       </div>
                       {item.approved_pdf_url && (
                         <div style={{ marginTop: "10px" }}>
-                          <div style={{ marginBottom: "8px" }}>
+                          <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginBottom: "8px" }}>
                             <a
                               href={item.approved_pdf_url}
                               download={item.approved_pdf_name || "Approved_Document.pdf"}
                               target="_blank"
                               rel="noreferrer"
-                              style={{ color: "#137333", fontWeight: "bold", fontSize: "13px" }}
+                              style={{
+                                backgroundColor: "#137333",
+                                color: "#ffffff",
+                                padding: "6px 12px",
+                                borderRadius: "3px",
+                                textDecoration: "none",
+                                fontWeight: "bold",
+                                fontSize: "12.5px",
+                              }}
                             >
-                              {item.approved_pdf_name || "Download Approved PDF"}
+                              Download PDF
+                            </a>
+                            <a
+                              href={item.approved_pdf_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              style={{
+                                backgroundColor: "#0066b2",
+                                color: "#ffffff",
+                                padding: "6px 12px",
+                                borderRadius: "3px",
+                                textDecoration: "none",
+                                fontWeight: "bold",
+                                fontSize: "12.5px",
+                              }}
+                            >
+                              Open in New Tab
                             </a>
                           </div>
                           <InlinePdfCanvas fileUrl={item.approved_pdf_url} title={item.approved_pdf_name || "Approved PDF"} />
@@ -2544,18 +2499,18 @@ export default function DashboardPage() {
                 Department of Home Affairs
               </h1>
 
-              {/* Compacted Search Bar */}
+              {/* Search Bar — Emoji removed, ImmiAccount Blue applied */}
               <form
                 onSubmit={handleCustomCodeSearch}
                 style={{
                   display: "flex",
                   maxWidth: "520px",
                   margin: "0 auto",
-                  borderRadius: "6px",
+                  borderRadius: "4px",
                   overflow: "hidden",
-                  border: "1.5px solid #38bdf8",
+                  border: "2px solid #0066b2",
                   backgroundColor: "#ffffff",
-                  boxShadow: "0 6px 18px rgba(2, 132, 199, 0.28)",
+                  boxShadow: "0 6px 18px rgba(0, 102, 178, 0.25)",
                 }}
               >
                 <input
@@ -2581,16 +2536,16 @@ export default function DashboardPage() {
                   type="submit"
                   disabled={searchingPdf}
                   style={{
-                    background: "linear-gradient(135deg, #0284c7 0%, #0b2d52 100%)",
+                    backgroundColor: "#0066b2",
                     color: "#ffffff",
                     border: "none",
-                    padding: "0 16px",
+                    padding: "0 20px",
                     fontSize: "13.5px",
                     cursor: "pointer",
                     fontWeight: "bold",
                   }}
                 >
-                  {searchingPdf ? "..." : "🔍 Search"}
+                  {searchingPdf ? "Searching..." : "Search"}
                 </button>
               </form>
 
@@ -2647,7 +2602,7 @@ export default function DashboardPage() {
                         backgroundColor: "#ffffff",
                         color: "#111",
                         padding: "16px",
-                        border: "2px solid #10b981",
+                        border: "2px solid #0066b2",
                         borderRadius: "4px",
                       }}
                     >
@@ -2671,14 +2626,14 @@ export default function DashboardPage() {
                             {pdfItem.applicant_name} • {pdfItem.file_name}
                           </div>
                         </div>
-                        <div style={{ display: "flex", gap: "8px" }}>
+                        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                           <a
                             href={pdfItem.file_url}
                             download={pdfItem.file_name}
                             target="_blank"
                             rel="noreferrer"
                             style={{
-                              backgroundColor: "#137333",
+                              backgroundColor: "#0066b2",
                               color: "#fff",
                               padding: "7px 14px",
                               textDecoration: "none",
@@ -2688,6 +2643,22 @@ export default function DashboardPage() {
                             }}
                           >
                             Download PDF
+                          </a>
+                          <a
+                            href={pdfItem.file_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{
+                              backgroundColor: "#0b2d52",
+                              color: "#fff",
+                              padding: "7px 14px",
+                              textDecoration: "none",
+                              fontWeight: "bold",
+                              fontSize: "12.5px",
+                              borderRadius: "3px",
+                            }}
+                          >
+                            Open PDF
                           </a>
                           <button
                             type="button"
@@ -2730,12 +2701,12 @@ export default function DashboardPage() {
                 <div style={{ fontSize: "22px", fontWeight: "bold" }}>▲</div>
                 <div style={{ lineHeight: "1.5" }}>
                   <div>
-                    • People impacted by regional travel updates can find more information on{" "}
+                    - People impacted by regional travel updates can find more information on{" "}
                     {renderAdminLinkOrNode("alert_regional_visa", <strong>Regional Visa Information</strong>, { display: "inline", textDecoration: "underline" })}
                     .
                   </div>
                   <div>
-                    • Applicants seeking overseas employment can check eligibility under{" "}
+                    - Applicants seeking overseas employment can check eligibility under{" "}
                     {renderAdminLinkOrNode("alert_skilled_migration", <strong>Skilled Migration &amp; Visa Support</strong>, { display: "inline", textDecoration: "underline" })}
                     .
                   </div>
